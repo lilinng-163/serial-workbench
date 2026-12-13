@@ -59,13 +59,14 @@ public:
             height = qMax(height, qCeil(pixels / handle->devicePixelRatio()));
         }
 #endif
+        const int effectiveHeight = host->isFullScreen() ? 0 : height;
         auto margins = host->property("workbenchFrameMargins").value<QMargins>();
-        margins.setTop(qMax(margins.top(), height));
+        margins.setTop(qMax(margins.top(), effectiveHeight));
         if (host->contentsMargins() != margins) { host->setContentsMargins(margins); }
-        caption->setGeometry(0, 0, host->width(), host->isFullScreen() ? 0 : height);
+        caption->setGeometry(0, 0, host->width(), effectiveHeight);
         caption->base = theme.background;
         caption->background.set(specification, image);
-        caption->setVisible(height > 0 && !host->isFullScreen());
+        caption->setVisible(effectiveHeight > 0);
         caption->raise();
         caption->update();
     }
@@ -86,8 +87,10 @@ public:
             // text and buttons over our background.
             host->setProperty("workbenchChrome", true);
             host->setProperty("workbenchFrameMargins", QVariant::fromValue(host->contentsMargins()));
+            const bool wasVisible = host->isVisible();
             host->setWindowFlags(host->windowFlags() | Qt::CustomizeWindowHint | Qt::ExpandedClientAreaHint | Qt::NoTitleBarBackgroundHint);
             host->setAttribute(Qt::WA_ContentsMarginsRespectsSafeArea);
+            if (wasVisible && !host->isVisible()) { host->show(); }
             auto caption = new BackgroundSurface(host);
             caption->setObjectName("windowCaptionBackground");
             caption->windowAligned = true;

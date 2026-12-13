@@ -10,8 +10,8 @@
 namespace sw
 {
 #ifdef Q_OS_WIN
-bool needsIndependentRuntime();
-void startIndependentRuntime(const QString &executable, const QStringList &arguments);
+bool inWindowsJob();
+bool startIndependentRuntime(const QString &executable, const QStringList &arguments);
 #endif
 namespace
 {
@@ -114,10 +114,34 @@ QJsonObject ensureInstance(const QString &settings, bool allowControl)
     });
 #endif
 #ifdef Q_OS_WIN
-    if (needsIndependentRuntime()) { startIndependentRuntime(executable, arguments); }
-    else
-#endif
+    bool started = startIndependentRuntime(executable, arguments);
+    if (!started)
+    {
+        // Try breaking away from any active Windows Job before falling back.
+        QProcess breakaway;
+        breakaway.setProgram(executable);
+        breakaway.setArguments(arguments);
+        breakaway.setStandardOutputFile(QProcess::nullDevice());
+        breakaway.setStandardErrorFile(QProcess::nullDevice());
+        breakaway.setCreateProcessArgumentsModifier([](QProcess::CreateProcessArguments *arguments)
+        {
+            arguments->inheritHandles = false;
+            arguments->flags |= CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP | CREATE_BREAKAWAY_FROM_JOB;
+            arguments->startupInfo->dwFlags &= ~STARTF_USESTDHANDLES;
+        });
+        started = breakaway.startDetached();
+    }
+    if (!started)
+    {
+        if (inWindowsJob())
+        {
+            failure("Windows could not start an independent runtime. Run SerialWorkbenchCLI start from your terminal first.");
+        }
+        if (!process.startDetached()) { failure("Cannot start the background workbench"); }
+    }
+#else
     if (!process.startDetached()) { failure("Cannot start the background workbench"); }
+#endif
     QElapsedTimer timer;
     timer.start();
     while (timer.elapsed() < 15000)

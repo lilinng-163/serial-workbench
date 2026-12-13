@@ -2,7 +2,8 @@
 #pragma once
 #include "controls.h"
 #include "model3d_data.h"
-#include <QOpenGLWidget>
+#include <QOffscreenSurface>
+#include <QOpenGLContext>
 #include <QOpenGLFunctions>
 #include <QOpenGLBuffer>
 #include <QOpenGLShaderProgram>
@@ -10,12 +11,17 @@
 
 namespace sw
 {
-class ModelView : public QOpenGLWidget, protected QOpenGLFunctions
+class ModelView : public QWidget, protected QOpenGLFunctions
 {
     Q_OBJECT
 public:
     explicit ModelView(QWidget *parent = nullptr);
     ~ModelView() override;
+    bool isValid() const;
+    QOpenGLContext *context() const { return glContext.get(); }
+    void makeCurrent();
+    void doneCurrent();
+    QImage grabFramebuffer();
     void setMesh(const ModelMesh &value);
     void setPose(const ModelPose &value);
     void setTheme(const Theme &value);
@@ -39,9 +45,9 @@ signals:
     void renderQualityChanged(int samples);
 
 protected:
-    void initializeGL() override;
-    void paintGL() override;
-    void resizeGL(int width, int height) override;
+    void showEvent(QShowEvent *event) override;
+    void paintEvent(QPaintEvent *event) override;
+    void resizeEvent(QResizeEvent *event) override;
     void mousePressEvent(QMouseEvent *event) override;
     void mouseMoveEvent(QMouseEvent *event) override;
     void mouseReleaseEvent(QMouseEvent *event) override;
@@ -49,18 +55,28 @@ protected:
     void mouseDoubleClickEvent(QMouseEvent *event) override;
 
 private:
+    bool ensureContext();
+    bool renderScene(const QSize &pixels, qreal ratio);
+    void paintOverlay(QPainter &painter, const QSize &logicalSize) const;
     void cleanup();
     void requestFrame();
+    QMatrix4x4 viewMatrix() const;
     QMatrix4x4 modelMatrix() const;
     void lines(const QList<QVector3D> &points, const QColor &color, const QMatrix4x4 &matrix);
     Theme theme;
     QColor customColor;
     ModelMesh mesh;
     ModelPose currentPose;
+    QSurfaceFormat surfaceFormat;
+    std::unique_ptr<QOffscreenSurface> offscreenSurface;
+    std::unique_ptr<QOpenGLContext> glContext;
     QOpenGLBuffer meshBuffer;
     QOpenGLBuffer lineBuffer;
     std::unique_ptr<QOpenGLShaderProgram> program;
+    bool initialized = false;
+    bool glFailed = false;
     bool dirty = true;
+    bool sceneDirty = true;
     QString error;
     double modelScale = 1;
     bool centered = true;
@@ -77,6 +93,9 @@ private:
     bool qualityReported = false;
     bool qualityDirty = true;
     bool fittedCamera = true;
+    std::unique_ptr<QOpenGLFramebufferObject> renderBuffer;
     std::unique_ptr<QOpenGLFramebufferObject> multisampleBuffer;
+    QImage cachedScene;
+    QSize cachedPixels;
 };
 }

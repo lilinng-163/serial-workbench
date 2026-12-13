@@ -18,6 +18,7 @@ private:
         QVERIFY(widget->windowFlags().testFlag(Qt::NoTitleBarBackgroundHint));
         QVERIFY(!widget->windowFlags().testFlag(Qt::FramelessWindowHint));
         QVERIFY(widget->windowFlags().testFlag(Qt::CustomizeWindowHint));
+        QCOMPARE(widget->windowHandle()->surfaceType(), QSurface::RasterSurface);
         auto caption = widget->findChild<sw::BackgroundSurface *>("windowCaptionBackground", Qt::FindDirectChildrenOnly);
         QVERIFY(caption);
         QVERIFY(caption->testAttribute(Qt::WA_TransparentForMouseEvents));
@@ -316,6 +317,49 @@ private slots:
         QVERIFY(!caption->background.hasImage());
         QVERIFY(!dialogCaption->background.hasImage());
         capture(&window, "default-dark");
+        window.close();
+    }
+
+    void maximizedAndModel3dKeepRasterSurfaceAndTitlebar()
+    {
+        QTemporaryDir directory;
+        sw::Engine engine;
+        sw::McpServer server(&engine);
+        sw::Window window(&engine, &server, directory.filePath("settings.json"));
+        window.resize(1100, 720);
+        verifyFrame(&window);
+        QVERIFY(!window.findChild<QWidget *>("model3dSurfaceAnchor"));
+        auto modelPage = window.newInstrument("model3d");
+        QVERIFY(modelPage);
+        QApplication::processEvents();
+        QCOMPARE(window.windowHandle()->surfaceType(), QSurface::RasterSurface);
+        if (QGuiApplication::platformName() == "windows")
+        {
+            window.showMaximized();
+            QTest::qWait(150);
+            QVERIFY(window.isMaximized());
+            QCOMPARE(window.windowHandle()->surfaceType(), QSurface::RasterSurface);
+            QVERIFY(window.windowFlags().testFlag(Qt::WindowMinimizeButtonHint));
+            QVERIFY(window.windowFlags().testFlag(Qt::WindowMaximizeButtonHint));
+            QVERIFY(window.windowFlags().testFlag(Qt::WindowCloseButtonHint));
+            verifyFrame(&window);
+            window.showNormal();
+            QTest::qWait(150);
+            QVERIFY(!window.isMaximized());
+            verifyFrame(&window);
+            window.showFullScreen();
+            QTest::qWait(150);
+            QVERIFY(window.isFullScreen());
+            auto caption = window.findChild<sw::BackgroundSurface *>("windowCaptionBackground", Qt::FindDirectChildrenOnly);
+            QVERIFY(caption);
+            QVERIFY(!caption->isVisible());
+            QCOMPARE(caption->height(), 0);
+            window.showNormal();
+            QTest::qWait(150);
+            QVERIFY(!window.isFullScreen());
+            QVERIFY(!window.isMaximized());
+            verifyFrame(&window);
+        }
         window.close();
     }
 };
