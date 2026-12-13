@@ -67,7 +67,7 @@ try
         foreach ($executable in 'SerialWorkbench.exe', 'SerialWorkbenchMCP.exe', 'SerialWorkbenchCLI.exe', 'SerialWorkbenchSSHAskpass.exe')
         {
             & "$QtRoot/bin/windeployqt.exe" --release --no-translations `
-                --no-system-d3d-compiler --no-opengl-sw (Join-Path $destination $executable)
+                --no-system-d3d-compiler --no-system-dxc-compiler --no-opengl-sw (Join-Path $destination $executable)
             if ($LASTEXITCODE) { throw "Qt deployment failed: $executable" }
         }
         Write-Host "Native package ready: $destination"

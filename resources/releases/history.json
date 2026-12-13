@@ -2,6 +2,42 @@
   {
     "assets": [
       {
+        "browser_download_url": "https://github.com/lilinng-163/serial-workbench/releases/download/v0.15.48/SerialWorkbench-0.15.48-windows-x64-setup.exe",
+        "digest": "sha256:606e4451e9f9f7eacdb36766cecd90aac6e6955fadd9d6a76e1fc8e03ebbe7db",
+        "name": "SerialWorkbench-0.15.48-windows-x64-setup.exe",
+        "size": 17223187,
+        "state": "uploaded"
+      }
+    ],
+    "body": "# Serial Workbench 0.15.48\n\n- Agent 默认可发现 35 个 MCP 工具。通过 `read_events` 和准确的连接 ID 读取单个设备，空闲的 OpenOCD 板卡页可在工作台关闭。已有脚本仍能直接调用 `read_all_events` 和 `close_openocd_view`。\n- 桌面工作台可见时，MCP 导入 3D 模型、新建 OpenOCD 页面或首次挂载 OpenOCD 页面会切到相应标签。OpenOCD 新建页可传 `activate=false` 保留当前标签。\n- 后台 MCP 可继续收发数据，打开同一设置对应的工作台即可接续。\n\n## English\n\n- Agents discover 35 MCP tools by default. Use `read_events` with an exact connection ID to read device output and close idle OpenOCD pages from the workbench. Existing scripts can still call `read_all_events` and `close_openocd_view` by name.\n- When the desktop workbench is visible, MCP model imports and newly created or first attached OpenOCD pages switch to the corresponding tab. Pass `activate=false` when creating an OpenOCD page to keep the current tab.\n- Background MCP can continue sending and receiving data. Open the workbench using the same settings to resume in the GUI.\n",
+    "draft": false,
+    "html_url": "https://github.com/lilinng-163/serial-workbench/releases/tag/v0.15.48",
+    "name": "Serial Workbench 0.15.48",
+    "prerelease": false,
+    "published_at": "2026-11-28T12:06:08Z",
+    "tag_name": "v0.15.48"
+  },
+  {
+    "assets": [
+      {
+        "browser_download_url": "https://github.com/lilinng-163/serial-workbench/releases/download/v0.15.47/SerialWorkbench-0.15.47-windows-x64-setup.exe",
+        "digest": "sha256:ae48f5395e82565f724d873921f1a8cccd40ab43306b79b9137dc42dda81f00c",
+        "name": "SerialWorkbench-0.15.47-windows-x64-setup.exe",
+        "size": 17221312,
+        "state": "uploaded"
+      }
+    ],
+    "body": "# Serial Workbench 0.15.47\r\n\r\n- Antigravity 桌面版、IDE 和 CLI 共用 `~/.gemini/config/`。即使只有桌面应用数据目录，安装器也可识别 Antigravity，并将完整 Skill 安装到共享目录。\r\n- MCP 配置为空或只有空白时可直接初始化，保留其他 MCP 服务。默认 STDIO；HTTP 写 `url`，检查兼容已有的 `serverUrl`，拒绝旧式 `/sse` 地址。\r\n- Skill 检查兼容 LF 与 CRLF，避免只因换行格式不同而提示修复。\r\n\r\n## English\r\n\r\n- Use Antigravity’s shared global MCP and skill directories across the desktop app, IDE and CLI. The installer also detects the desktop app data directory without requiring `agy` on PATH.\r\n- Initialize empty or whitespace-only MCP files while preserving other servers. STDIO remains the default. HTTP configuration writes `url`, reads legacy `serverUrl` entries, and rejects legacy `/sse` endpoints.\r\n- Treat LF and CRLF as equivalent when checking Antigravity’s installed skill guides.\r\n",
+    "draft": false,
+    "html_url": "https://github.com/lilinng-163/serial-workbench/releases/tag/v0.15.47",
+    "name": "Serial Workbench 0.15.47",
+    "prerelease": false,
+    "published_at": "2026-11-23T10:32:48Z",
+    "tag_name": "v0.15.47"
+  },
+  {
+    "assets": [
+      {
         "browser_download_url": "https://github.com/lilinng-163/serial-workbench/releases/download/v0.15.46/SerialWorkbench-0.15.46-windows-x64-setup.exe",
         "digest": "sha256:1827463dd59903d68e503d520fe4e421e6110ba87798288bd59c78fb55a43341",
         "name": "SerialWorkbench-0.15.46-windows-x64-setup.exe",
@@ -16,41 +52,5 @@
     "prerelease": false,
     "published_at": "2026-11-16T15:02:27Z",
     "tag_name": "v0.15.46"
-  },
-  {
-    "assets": [
-      {
-        "browser_download_url": "https://github.com/lilinng-163/serial-workbench/releases/download/v0.15.45/SerialWorkbench-0.15.45-windows-x64-setup.exe",
-        "digest": "sha256:5dbec10d7ddcb220e0b1d492e150cd8fedd74537c4bd62b12fbae7193a9fdf60",
-        "name": "SerialWorkbench-0.15.45-windows-x64-setup.exe",
-        "size": 17226488,
-        "state": "uploaded"
-      }
-    ],
-    "body": "# Serial Workbench 0.15.45\r\n\r\n- 修复 GUI、CLI 和安装器安装 Skill 时遗漏 OpenOCD/RTT 指南，以及文件缺失仍显示“已是最新”的问题。安装与状态检查使用完整内嵌清单。\r\n- 打包时核对内嵌指南与源码摘要，随包指南从发行源码生成。\r\n- 将更新前的内容和旧时间戳备份归档在 Skill 发现目录之外，提供原路径和 SHA-256 清单。更新结果可查看实际备份目录。\r\n- 同一目标的并发更新会互斥，写入失败会尝试恢复本次变更。安装记录阻止较旧工作台覆盖新版指南。\r\n\r\nWindows 实装验证覆盖 16 个 Skill 目标，内嵌、随包和安装后的六份指南一致。\r\n\r\n## English\r\n\r\n- Install the complete embedded skill bundle from the GUI, CLI and Windows installer, including OpenOCD/RTT. Missing references now mark the skill as needing repair.\r\n- Verify embedded guide hashes against release sources during packaging and copy bundled guides from those sources.\r\n- Archive previous content and legacy timestamped backups outside skill discovery directories, with original paths and SHA-256 hashes.\r\n- Serialize updates to the same target, restore modified files after a failed update, and reject downgrades recorded by newer workbench versions.\r\n\r\nWindows installation checks covered all 16 skill targets and matched the six source guides to embedded, packaged and installed copies.\r\n",
-    "draft": false,
-    "html_url": "https://github.com/lilinng-163/serial-workbench/releases/tag/v0.15.45",
-    "name": "Serial Workbench 0.15.45",
-    "prerelease": false,
-    "published_at": "2026-11-11T14:00:08Z",
-    "tag_name": "v0.15.45"
-  },
-  {
-    "assets": [
-      {
-        "browser_download_url": "https://github.com/lilinng-163/serial-workbench/releases/download/v0.15.44/SerialWorkbench-0.15.44-windows-x64-setup.exe",
-        "digest": "sha256:da67be89f29a4e4a25eb4e3e5673d1162e69054587672cd39593637752620f4c",
-        "name": "SerialWorkbench-0.15.44-windows-x64-setup.exe",
-        "size": 17222175,
-        "state": "uploaded"
-      }
-    ],
-    "body": "# Serial Workbench 0.15.44\r\n\r\n- 移除 Gemini CLI 的 Agent 设置、CLI 配置与导出、Skill 安装目标及 Windows 安装器选项。\r\n- Google Antigravity 保留独立接入。现有 Gemini CLI 配置文件继续由用户管理。\r\n\r\n## English\r\n\r\n- Remove the dedicated Gemini CLI adapter from Agent settings, CLI configuration and export, skill installation, and the Windows installer.\r\n- Google Antigravity remains a separate integration. Existing Gemini CLI configuration files remain under the user's control.\r\n",
-    "draft": false,
-    "html_url": "https://github.com/lilinng-163/serial-workbench/releases/tag/v0.15.44",
-    "name": "Serial Workbench 0.15.44",
-    "prerelease": false,
-    "published_at": "2026-11-08T12:11:41Z",
-    "tag_name": "v0.15.44"
   }
 ]

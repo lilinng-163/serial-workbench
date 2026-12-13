@@ -3,7 +3,7 @@
 cmake_minimum_required(VERSION 3.21)
 
 project(SerialWorkbench
-    VERSION 0.15.48
+    VERSION 0.15.49
     DESCRIPTION "Native serial and network workbench with shared MCP access"
     LANGUAGES CXX
 )
