@@ -1,5 +1,13 @@
 # 开发交接记录
 
+## 2026-12-12 — 修复最大化/全屏光标与标题栏按钮消失及后台误关问题
+
+- 从 `origin/main`（`986c22b`）建立独立工作树 `build/fix-fullscreen-close-worktree`（分支 `fix/fullscreen-cursor-and-close`），保留原工作区未提交的网站和开发记录改动。
+- **全屏/最大化鼠标与右上角最小化/最大化/关闭按钮消失**：此前主窗口在构造时创建隐藏 `QOpenGLWidget` 锚点（`model3dSurfaceAnchor`），将整个顶层 `QMainWindow` 提升为 WGL OpenGL 表面；配合 `ExpandedClientAreaHint | NoTitleBarBackgroundHint` 及自动隐藏任务栏下的满屏客户区（`2560x1440`），Windows 11 + NVIDIA 驱动会触发 WGL Direct Flip / 独占全屏优化，吞掉分层子窗口 `_q_titlebar`（右上角最小化/最大化/关闭按钮）和硬件鼠标光标。现将 `ModelView` 改为私有离屏 `QOpenGLContext` + `QOffscreenSurface` + FBO 渲染的原生光栅 `QWidget`，移除 `model3dSurfaceAnchor`，使主窗口与分离窗口在打开 3D 页、最大化及全屏下始终保持 `QSurface::RasterSurface`；同步修正全屏状态下 `WindowChrome` 顶边距计算与 `show` 命令保持既有最大化状态。
+- **莫名自行关闭**：实测本机运行的 `SerialWorkbench.exe --headless` 由 `SerialWorkbenchMCP.exe` 启动后仍处于 IDE 的 Windows Job Object 与子进程树内（此前 `needsIndependentRuntime()` 仅检查单层 `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`，在宿主显式 `TerminateJobObject`、嵌套 Job 或按进程树清理 MCP 时会静默连带杀掉已接管显示的主界面窗口）。现改为 Windows 后台启动优先经 WMI `Win32_Process.Create` 脱离 Job 与进程树，失败时再尝试 `CREATE_BREAKAWAY_FROM_JOB`，若仍困在 Job 中则显式报错不静默寄生；同时在 `WorkbenchApplication::notify` 和 `Window::closeTab` 补齐异常防护，防止未捕获异常触发 `std::terminate()` 静默退出。
+- 验证：Windows Release 构建通过；CTest 23/24 通过（`native_tests::sendFooterKeepsPayloadProportion` 在无字体目录的 offscreen 下失败，实窗运行 3/3 通过）；Windows 实窗回归通过：`window_chrome_tests` 6/6（覆盖光栅表面、3D 页 + 最大化 `_q_titlebar`、全屏切换恢复）、`model3d_tests` 16/16（含 NVIDIA RTX 4060 MSAA 0/2/4/8x、窗口句柄不变及分离回收）、`model3d_mcp_tests` 7/7；独立部署包 `build/fix-fullscreen-close-worktree/dist/test-pkg` 通过 `smoke_cli.py` 全量集成，并实测在无/有 `KILL_ON_JOB_CLOSE` 的两种 Job Object 中经 `TerminateJobObject` / 关闭句柄后后台进程均存活且 `inJob=False`、父进程为 `WmiPrvSE`。
+- 剩余项与边界：本轮尚未推送分支、合入主线或打包正式安装程序，未覆盖用户已运行的 `E:\SerialWorkbench` 实例；用户可在独立预览目录直接实机验证，确认后再决定打包或替换正式安装。
+
 ## 2026-11-28 — 精简 MCP 默认工具并同步新建标签
 
 - MCP 工具列表从 37 个减为 35 个，移出全局历史读取 `read_all_events` 和关闭板卡页 `close_openocd_view`。已有脚本按名称调用时沿用原权限和行为。Agent 指南使用准确的连接 ID，并提供后台实例识别方法。

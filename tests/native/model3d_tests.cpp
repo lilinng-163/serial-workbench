@@ -524,6 +524,7 @@ private slots:
         auto page = window.newInstrument("model3d");
         QTRY_VERIFY(page->instrument->model->view->isValid());
         QCOMPARE(window.winId(), handle);
+        QCOMPARE(window.windowHandle()->surfaceType(), QSurface::RasterSurface);
         QCOMPARE(events.handles, 0);
         QCOMPARE(events.hidden, 0);
         QCOMPARE(window.geometry(), geometry);
@@ -534,6 +535,7 @@ private slots:
         auto next = window.newInstrument("model3d");
         QTRY_VERIFY(next->instrument->model->view->isValid());
         QCOMPARE(window.winId(), handle);
+        QCOMPARE(window.windowHandle()->surfaceType(), QSurface::RasterSurface);
         QCOMPARE(events.handles, 0);
         QCOMPARE(events.hidden, 0);
         QVERIFY(window.isMaximized());

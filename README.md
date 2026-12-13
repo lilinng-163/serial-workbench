@@ -62,7 +62,7 @@ Screenshots are captured from the application using generated example data and l
 
 **[Download the latest release →](https://github.com/lilinng-163/serial-workbench/releases/latest)**
 
-v0.15.48 simplifies MCP tool discovery and shows new 3D model and OpenOCD tabs in the desktop workbench. [Release notes](docs/releases/0.15.48.md).
+v0.15.49 fixes disappearing cursors and window caption buttons when maximizing/entering full screen on Windows, and detaches background runtimes from MCP host Job Objects to prevent unexpected exits. [Release notes](docs/releases/0.15.49.md).
 
 | Package | Use it when… |
 | --- | --- |

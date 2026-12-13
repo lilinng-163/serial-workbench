@@ -62,7 +62,7 @@
 
 **[下载最新版本 →](https://github.com/lilinng-163/serial-workbench/releases/latest)**
 
-v0.15.48 精简 Agent 可发现的 MCP 工具，并让桌面工作台显示通过 MCP 新建的 3D 模型和 OpenOCD 标签。[查看更新说明](docs/releases/0.15.48.md)。
+v0.15.49 修复 Windows 最大化/全屏后鼠标与右上角窗口按钮消失的问题，并让后台实例脱离宿主 Job Object 防止意外自行关闭。[查看更新说明](docs/releases/0.15.49.md)。
 
 | 文件 | 适合的使用方式 |
 | --- | --- |

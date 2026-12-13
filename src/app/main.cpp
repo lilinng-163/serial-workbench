@@ -6,11 +6,38 @@
 #include "usage_guide.h"
 #include "runtime.h"
 
+namespace
+{
+class WorkbenchApplication : public QApplication
+{
+public:
+    using QApplication::QApplication;
+
+    bool notify(QObject *receiver, QEvent *event) override
+    {
+        try
+        {
+            return QApplication::notify(receiver, event);
+        }
+        catch (const std::exception &error)
+        {
+            qWarning("Unhandled UI exception: %s", error.what());
+            return false;
+        }
+        catch (...)
+        {
+            qWarning("Unhandled unknown UI exception");
+            return false;
+        }
+    }
+};
+}
+
 int main(int argc, char *argv[])
 {
     QElapsedTimer startup;
     startup.start();
-    QApplication app(argc, argv);
+    WorkbenchApplication app(argc, argv);
     app.setApplicationName("SerialWorkbench");
     app.setApplicationVersion(sw::Version);
     app.setStyle("Fusion");
@@ -182,7 +209,8 @@ int main(int argc, char *argv[])
                 {
                     app.setProperty("swBackground", false);
                     app.setQuitOnLastWindowClosed(true);
-                    window.showNormal();
+                    if (window.isMinimized()) { window.showNormal(); }
+                    else if (!window.isVisible()) { window.show(); }
                     window.checkAgentEndpoints();
                     window.raise();
                     window.activateWindow();
