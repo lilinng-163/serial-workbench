@@ -6,6 +6,7 @@
 #include <QDir>
 #include <QFile>
 #include <algorithm>
+#include <array>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -20,13 +21,23 @@ namespace sw
 namespace
 {
 constexpr qint64 MaximumInstallerBytes = 300LL * 1024 * 1024;
+constexpr std::array CheckRetryDelays {5000, 15000, 60000};
 const QUrl ReleasesApi("https://api.github.com/repos/lilinng-163/serial-workbench/releases/latest");
 const QUrl MirrorManifest("https://162.14.72.194/updates/latest.json");
 }
 
 UpdateService::UpdateService(QObject *parent, QNetworkAccessManager *transport)
-    : QObject(parent), networkClient(transport ? transport : &network), history(bundledHistory())
+    : QObject(parent), networkClient(transport ? transport : &network), checkRetryTimer(this), history(bundledHistory())
 {
+    checkRetryTimer.setObjectName("updateRetryTimer");
+    checkRetryTimer.setSingleShot(true);
+    connect(&checkRetryTimer, &QTimer::timeout, this, [this]
+    {
+        if (!checkReply && !installerReply)
+        {
+            startCheck(true);
+        }
+    });
 }
 
 std::optional<UpdateRelease> UpdateService::parseRelease(const QByteArray &json, const QString &currentVersion)
@@ -205,7 +216,20 @@ void UpdateService::check()
         return;
     }
 
+    checkRetryTimer.stop();
+    checkRetryAttempt = 0;
     startCheck(true);
+}
+
+void UpdateService::retryCheck()
+{
+    if (installerReply || checkRetryAttempt >= int(CheckRetryDelays.size()))
+    {
+        return;
+    }
+
+    checkRetryTimer.start(CheckRetryDelays[checkRetryAttempt]);
+    ++checkRetryAttempt;
 }
 
 void UpdateService::startCheck(bool mirror)
@@ -213,40 +237,54 @@ void UpdateService::startCheck(bool mirror)
     QNetworkRequest request(mirror ? MirrorManifest : ReleasesApi);
     request.setHeader(QNetworkRequest::UserAgentHeader, "SerialWorkbench-Updater");
     request.setRawHeader("Accept", mirror ? "application/json" : "application/vnd.github+json");
+    request.setRawHeader("Cache-Control", "no-cache");
+    request.setAttribute(QNetworkRequest::CacheLoadControlAttribute, QNetworkRequest::AlwaysNetwork);
+    request.setAttribute(QNetworkRequest::CacheSaveControlAttribute, false);
     request.setTransferTimeout(mirror ? 8000 : 15000);
+    checkAborted = false;
     auto reply = networkClient->get(request);
     checkReply = reply;
     connect(reply, &QNetworkReply::finished, this, [this, reply, mirror]
     {
         checkReply = nullptr;
+        reply->deleteLater();
+        if (checkAborted)
+        {
+            checkAborted = false;
+            return;
+        }
+
+        std::optional<UpdateRelease> candidate;
         const auto status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         if (reply->error() == QNetworkReply::NoError && status == 200
             && reply->bytesAvailable() <= 1024 * 1024)
         {
             const auto data = reply->readAll();
-            const auto candidate = mirror
-                ? parseMirrorManifest(data, QCoreApplication::applicationVersion())
-                : parseRelease(data, QCoreApplication::applicationVersion());
-            if (candidate)
+            // A valid feed at the current version is a successful check, too.
+            candidate = mirror ? parseMirrorManifest(data, "0.0.0") : parseRelease(data, "0.0.0");
+        }
+
+        if (candidate)
+        {
+            checkRetryAttempt = 0;
+            if (QVersionNumber::fromString(candidate->version)
+                > QVersionNumber::fromString(QCoreApplication::applicationVersion()))
             {
                 if (!release || release->version != candidate->version) { downloadedPath.clear(); }
                 release = candidate;
                 emit updateAvailable(release->version);
             }
-            else if (mirror && !parseMirrorManifest(data, "0.0.0"))
-            {
-                reply->deleteLater();
-                startCheck(false);
-                return;
-            }
         }
         else if (mirror)
         {
-            reply->deleteLater();
             startCheck(false);
-            return;
         }
-        reply->deleteLater();
+        else
+        {
+            // Startup can race network availability. Recover in this process,
+            // rather than waiting for the next six-hour check or an app restart.
+            retryCheck();
+        }
     });
 }
 
@@ -256,8 +294,10 @@ void UpdateService::download()
     {
         return;
     }
+    checkRetryTimer.stop();
     if (checkReply)
     {
+        checkAborted = true;
         checkReply->abort();
     }
 

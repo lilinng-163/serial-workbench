@@ -662,6 +662,40 @@ private slots:
         QCOMPARE(engine.openocd->configuration(), selected);
         QVERIFY(dialog->isVisible());
 
+        // Direct inline search in the closed editable combo box without opening the popup first.
+        window.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&window, 1500));
+        adapter->lineEdit()->setFocus();
+        adapter->lineEdit()->selectAll();
+        QTest::keyClicks(adapter->lineEdit(), "kt link");
+        QTest::qWait(120);
+        auto inlineResults = adapter->findChild<QListView *>("comboInlineSearchResults");
+        QVERIFY(inlineResults && inlineResults->isVisible());
+        QVERIFY(adapter->lineEdit()->hasFocus());
+        QCOMPARE(inlineResults->model()->rowCount(), 1);
+        QCOMPARE(inlineResults->currentIndex().data().toString(), QString("interface/dp_busblaster_kt-link.cfg"));
+        QTest::keyClick(adapter->lineEdit(), Qt::Key_Escape);
+        QVERIFY(!inlineResults->isVisible());
+        QCOMPARE(adapter->currentText(), QString("interface/stlink-v2-1.cfg"));
+
+        adapter->lineEdit()->selectAll();
+        QTest::keyClicks(adapter->lineEdit(), "kt link");
+        QVERIFY(inlineResults->isVisible());
+        QTest::keyClick(adapter->lineEdit(), Qt::Key_Return);
+        QVERIFY(!inlineResults->isVisible());
+        QCOMPARE(adapter->currentText(), QString("interface/dp_busblaster_kt-link.cfg"));
+        QCOMPARE(engine.openocd->configuration()["interface"].toString(), QString("interface/dp_busblaster_kt-link.cfg"));
+
+        // Clicking an inline search result directly with the mouse also selects it.
+        adapter->lineEdit()->selectAll();
+        QTest::keyClicks(adapter->lineEdit(), "st link v2");
+        QVERIFY(inlineResults->isVisible());
+        QCOMPARE(inlineResults->model()->rowCount(), 1);
+        const auto itemRect = inlineResults->visualRect(inlineResults->model()->index(0, 0));
+        QTest::mouseClick(inlineResults->viewport(), Qt::LeftButton, Qt::NoModifier, itemRect.center());
+        QVERIFY(!inlineResults->isVisible());
+        QCOMPARE(adapter->currentText(), QString("interface/stlink-v2-1.cfg"));
+
         QVERIFY(!engine.openocd->busy());
         window.close();
     }
@@ -737,7 +771,7 @@ private slots:
         QVERIFY(mcp.call("preview_openocd", {}).toObject()["writes_flash"].toBool());
         QVERIFY_EXCEPTION_THROWN(mcp.call("start_openocd", {{"operation", "version"}, {"revision", engine.openocd->revision()}}), std::runtime_error);
         window.openOpenOcd();
-        auto dialog = window.openOcdDialog.data();
+        auto dialog = qobject_cast<sw::OpenOcdDialog *>(window.openOcdDialog.data());
         QVERIFY(dialog);
         auto startup = dialog->findChild<QComboBox *>("openocdStartup");
         QVERIFY(startup);
@@ -764,6 +798,184 @@ private slots:
         QVERIFY(settings["mcp_protocols"].toObject()["openocd"].toBool());
         mcp.setProtocolEnabled("openocd", false);
         QVERIFY_EXCEPTION_THROWN(mcp.call("get_openocd_state", {}), std::runtime_error);
+        window.close();
+    }
+
+    void extendedOperationsAndAutoResetRetry()
+    {
+        sw::OpenOcdService service;
+        auto config = fixture();
+        config["mode"] = "target";
+        config["interface"] = "interface/stlink.cfg";
+        config["target"] = "target/stm32f4x.cfg";
+        config["transport"] = "swim";
+        config["before_target"] = QJsonArray {"set WORKAREASIZE 0x4000"};
+        config["reset_config"] = "connect_under_reset";
+        service.restore(config);
+
+        const QString axf = directory.filePath("firmware.axf");
+        const QString mot = directory.filePath("firmware.mot");
+        write(axf, "axf fixture");
+        write(mot, "mot fixture");
+        service.configure({{"images", QJsonArray {QJsonObject {{"path", axf}, {"address", ""}}}}}, service.revision());
+        const auto verifyPlan = service.preview("verify");
+        QVERIFY(!verifyPlan["writes_flash"].toBool());
+        const auto verifyScript = verifyPlan["script"].toString();
+        QVERIFY(verifyScript.contains("transport select swim"));
+        QVERIFY(verifyScript.indexOf("set WORKAREASIZE 0x4000") < verifyScript.indexOf("target/stm32f4x.cfg"));
+        QVERIFY(verifyScript.contains("reset_config srst_only connect_assert_srst"));
+        QVERIFY(verifyScript.contains("verify_image "));
+        QVERIFY(verifyScript.contains(" 0 elf"));
+
+        service.configure({{"images", QJsonArray {QJsonObject {{"path", mot}, {"address", ""}}}}}, service.revision());
+        QVERIFY(service.preview("verify")["script"].toString().contains(" 0 s19"));
+
+        // Erase & read range operations
+        service.configure({{"range_address", "0x08000000"}, {"range_length", "0x4000"},
+            {"read_output", directory.filePath("dump.bin")}}, service.revision());
+        const auto erasePlan = service.preview("erase");
+        QVERIFY(erasePlan["writes_flash"].toBool());
+        QVERIFY(erasePlan["script"].toString().contains("flash erase_address 0x8000000 0x4000"));
+        const auto readPlan = service.preview("read");
+        QVERIFY(!readPlan["writes_flash"].toBool());
+        QVERIFY(readPlan["script"].toString().contains("dump_image "));
+        // Existing output file must be rejected to avoid accidental overwrite.
+        write(directory.filePath("existing.bin"), "keep");
+        service.configure({{"read_output", directory.filePath("existing.bin")}}, service.revision());
+        QVERIFY_EXCEPTION_THROWN(service.preview("read"), std::runtime_error);
+
+        // Probe, reset, halt, resume
+        QVERIFY(service.preview("probe")["script"].toString().contains("flash banks"));
+        QVERIFY(service.preview("reset")["script"].toString().contains("reset run"));
+        QVERIFY(service.preview("halt")["script"].toString().contains("halt"));
+        QVERIFY(service.preview("resume")["script"].toString().contains("resume"));
+
+        // Custom Tcl commands + script
+        const QString customTcl = directory.filePath("custom_ops.tcl");
+        write(customTcl, "echo custom_ok\n");
+        service.configure({{"custom_script", customTcl}, {"custom_commands", QJsonArray {"init", "targets"}}}, service.revision());
+        const auto customPlan = service.preview("custom");
+        QVERIFY(customPlan["writes_flash"].toBool());
+        QVERIFY(customPlan["script"].toString().contains("custom_ops.tcl"));
+        QVERIFY(customPlan["script"].toString().contains("targets"));
+
+        // Persistent debug server
+        service.configure({{"gdb_port", 3333}, {"telnet_port", 4444}, {"tcl_port", 6666}}, service.revision());
+        const auto serverPlan = service.preview("server");
+        QVERIFY(serverPlan["persistent"].toBool());
+        QVERIFY(!serverPlan["writes_flash"].toBool());
+        QVERIFY(serverPlan["script"].toString().contains("gdb_port 3333"));
+        QVERIFY(serverPlan["script"].toString().contains("telnet_port 4444"));
+        QVERIFY(serverPlan["script"].toString().contains("tcl_port 6666"));
+        QVERIFY(!serverPlan["script"].toString().endsWith("shutdown\n"));
+        service.configure({{"gdb_port", 3333}, {"telnet_port", 3333}}, service.revision());
+        QVERIFY_EXCEPTION_THROWN(service.preview("server"), std::runtime_error);
+        service.configure({{"telnet_port", 4444}}, service.revision());
+
+        qputenv("SW_FAKE_OPENOCD_MODE", "server");
+        service.start("server", service.revision());
+        QTRY_VERIFY_WITH_TIMEOUT(service.state()["server_ready"].toBool(), 2500);
+        QVERIFY(service.busy());
+        service.cancel(service.state()["job_id"].toString());
+        QTRY_VERIFY_WITH_TIMEOUT(!service.busy(), 2500);
+        QCOMPARE(service.state()["status"].toString(), QString("cancelled"));
+
+        // Auto-reset fallback retries once with connect_assert_srst
+        service.configure({{"reset_config", "board"}, {"auto_reset_fallback", true}}, service.revision());
+        qputenv("SW_FAKE_OPENOCD_MODE", "retry-on-srst");
+        service.start("probe", service.revision());
+        QTRY_VERIFY_WITH_TIMEOUT(!service.busy(), 5000);
+        QCOMPARE(service.state()["status"].toString(), QString("succeeded"));
+        QVERIFY(output(service).contains("connect_assert_srst"));
+        qputenv("SW_FAKE_OPENOCD_MODE", "success");
+    }
+
+    void crossPlatformScriptExportAndGui()
+    {
+        sw::Engine engine;
+        sw::McpServer mcp(&engine);
+        sw::Window window(&engine, &mcp, directory.filePath("export-settings.json"));
+        mcp.setProtocolEnabled("openocd", true);
+        engine.allowControl = true;
+        auto service = engine.openocd;
+        auto config = fixture();
+        config["mode"] = "target";
+        config["interface"] = "interface/stlink.cfg";
+        config["target"] = "target/stm32f4x.cfg";
+        config["transport"] = "swd";
+        config["before_target"] = QJsonArray {"set DUAL_BANK 1"};
+        config["auto_reset_fallback"] = true;
+        service->restore(config);
+
+        const auto previewBundle = service->previewScripts("flash");
+        QCOMPARE(previewBundle["dir_name"].toString(), QString("flash"));
+        QCOMPARE(previewBundle["files"].toArray().size(), 7);
+
+        const QString exportBase = directory.filePath("exported-scripts");
+        const auto exported = service->exportScripts(exportBase, "flash");
+        const QString flashDir = exported["output_dir"].toString();
+        QVERIFY(flashDir.endsWith("/flash"));
+        QCOMPARE(exported["files"].toArray().size(), 7);
+        for (const auto &name : {"flash.cfg", "job.cfg", "actions.tcl", "flash.ps1", "flash.cmd", "flash.sh", "flash.py"})
+        {
+            QVERIFY2(QFileInfo::exists(flashDir + "/" + name), name);
+        }
+        auto readBytes = [](const QString &path) -> QByteArray
+        {
+            QFile file(path);
+            if (!file.open(QIODevice::ReadOnly)) { return {}; }
+            return file.readAll();
+        };
+        const auto flashCfg = QString::fromUtf8(readBytes(flashDir + "/flash.cfg"));
+        QVERIFY(flashCfg.contains("source [find \"interface/stlink.cfg\"]"));
+        QVERIFY(flashCfg.contains("set DUAL_BANK 1"));
+        QVERIFY(flashCfg.contains("source [find \"target/stm32f4x.cfg\"]"));
+        const auto jobCfg = QString::fromUtf8(readBytes(flashDir + "/job.cfg"));
+        QVERIFY(jobCfg.contains("auto_reset 1"));
+        QVERIFY(jobCfg.contains("action \"flash\""));
+        const auto cmdBytes = readBytes(flashDir + "/flash.cmd");
+        QVERIFY(cmdBytes.contains("\r\n"));
+        const auto shBytes = readBytes(flashDir + "/flash.sh");
+        QVERIFY(!shBytes.contains("\r\n"));
+        QVERIFY(shBytes.startsWith("#!/bin/sh\n"));
+
+        // Repeated export preserves unrelated files in the target directory
+        write(flashDir + "/keep-me.txt", "user note");
+        service->exportScripts(flashDir, "flash");
+        QVERIFY(QFileInfo::exists(flashDir + "/keep-me.txt"));
+
+        // server action exports into debug/ directory with debug.* launchers
+        const auto debugExport = service->exportScripts(exportBase, "server");
+        QCOMPARE(debugExport["dir_name"].toString(), QString("debug"));
+        QVERIFY(debugExport["output_dir"].toString().endsWith("/debug"));
+        QVERIFY(QFileInfo::exists(debugExport["output_dir"].toString() + "/debug.ps1"));
+        QVERIFY(QFileInfo::exists(debugExport["output_dir"].toString() + "/debug.sh"));
+        QVERIFY(QString::fromUtf8(readBytes(debugExport["output_dir"].toString() + "/flash.cfg")).contains("gdb_port 3333"));
+
+        // Streamlined MCP tools: openocd_inspect & openocd_control
+        const auto viewId = service->viewId;
+        const auto mcpPreview = mcp.call("openocd_inspect", {{"action", "preview_scripts"}, {"view_id", viewId}, {"operation", "probe"}}).toObject();
+        QCOMPARE(mcpPreview["dir_name"].toString(), QString("probe"));
+        QCOMPARE(mcpPreview["files"].toArray().size(), 7);
+        const auto mcpExport = mcp.call("openocd_control", {{"action", "export_scripts"}, {"view_id", viewId},
+            {"output_dir", exportBase}, {"operation", "probe"}}).toObject();
+        QVERIFY(QFileInfo::exists(mcpExport["output_dir"].toString() + "/probe.py"));
+
+        // GUI action switch, script preview tab, and directory export
+        window.openOpenOcd();
+        auto dialog = qobject_cast<sw::OpenOcdDialog *>(window.openOcdDialog.data());
+        QVERIFY(dialog);
+        auto actionCombo = dialog->findChild<QComboBox *>("openocdAction");
+        auto scriptChoice = dialog->findChild<QComboBox *>("openocdScriptFile");
+        auto scriptPreview = dialog->findChild<QPlainTextEdit *>("openocdScriptPreview");
+        QVERIFY(actionCombo && scriptChoice && scriptPreview);
+        actionCombo->setCurrentIndex(actionCombo->findData("server"));
+        QCOMPARE(dialog->findChild<QPushButton *>("openocdFlash")->text(), QString("启动调试服务"));
+        QCOMPARE(scriptChoice->count(), 7);
+        QVERIFY(scriptPreview->toPlainText().contains("gdb_port 3333"));
+        const auto guiExported = dialog->exportScriptsToDirectory(directory.filePath("gui-exported"));
+        QCOMPARE(guiExported["dir_name"].toString(), QString("debug"));
+        QVERIFY(QFileInfo::exists(guiExported["output_dir"].toString() + "/debug.cmd"));
         window.close();
     }
 
@@ -844,6 +1056,22 @@ private slots:
         }
         QVERIFY(screenshot.save(captures + "/openocd-search.png"));
         adapter->hidePopup();
+        adapter->lineEdit()->setFocus();
+        adapter->lineEdit()->selectAll();
+        QTest::keyClicks(adapter->lineEdit(), "st link");
+        QTest::qWait(180);
+        auto inlineResults = adapter->findChild<QListView *>("comboInlineSearchResults");
+        if (inlineResults && inlineResults->isVisible())
+        {
+            auto inlinePopupWidget = inlineResults->window();
+            auto inlineShot = window.grab();
+            {
+                QPainter painter(&inlineShot);
+                painter.drawPixmap(window.mapFromGlobal(inlinePopupWidget->mapToGlobal(QPoint())), inlinePopupWidget->grab());
+            }
+            QVERIFY(inlineShot.save(captures + "/openocd-inline-search.png"));
+        }
+        QTest::keyClick(adapter->lineEdit(), Qt::Key_Escape);
         window.resize(900, 640);
         QTest::qWait(180);
         QVERIFY(window.grab().save(captures + "/openocd-compact.png"));

@@ -1,8 +1,8 @@
-# OpenOCD 烧录与 RTT
+# OpenOCD 烧录、调试、RTT 与脚本导出
 
 工作台使用用户选择的外部 OpenOCD 程序，不附带 OpenOCD、USB 驱动或厂商工具链。GUI 入口在顶部 **＋ → 新建 OpenOCD 页**。每个标签页对应一块板子的配置、任务和日志，可用右键或 F2 重命名，也可拖动或分离。最多保存 32 页。
 
-同一块板卡的 **固件烧录** 和 **RTT 日志** 是两个并列页签。固件烧录内可打开“目标与固件”“初始化与高级”“OpenOCD 工具”，查看烧录的运行日志和执行预览。RTT 日志页将终端、连接日志和执行预览铺满内容区。点「连接设置」可查看或修改本板卡的 RTT 参数。任务运行期间可以切换页签查看设置，任务持续运行。修改配置或启动另一项任务需等当前任务结束。
+同一块板卡的 **固件烧录** 和 **RTT 日志** 是两个并列页签。固件烧录内可打开“目标与固件”“初始化与高级”“OpenOCD 工具”，右侧可查看“运行日志”“执行预览”与“脚本预览”。除常规烧录外，还支持校验、区域擦除、内存/Flash 回读、目标探测、复位/暂停/恢复、持久 GDB/Telnet/Tcl 调试服务、自定义 Tcl 与跨平台 7 文件脚本导出。RTT 日志页将终端、连接日志和执行预览铺满内容区。点「连接设置」可查看或修改本板卡的 RTT 参数。任务运行期间可以切换页签查看设置，任务持续运行。修改配置或启动另一项任务需等当前任务结束。
 
 固件烧录在宽窗口中左右显示配置和输出，可拖动分隔条调整宽度。空间不足时使用“配置 / 运行输出”页签。开发板、调试器和芯片下拉框展开后都有独立搜索框，忽略大小写和空格、连字符等分隔。可用方向键、Enter 和 Esc 操作，Ctrl+空格也可打开。选中结果后才同步给 GUI/MCP，也可直接填写自定义 `.cfg` 完整路径。切换页签时左侧连接参数栏沿用当前展开或收起状态。
 
@@ -21,7 +21,36 @@
 - `mode=board`：加载一个开发板 `.cfg`，由它选择接口、芯片、传输和板级钩子。界面中独立的调试器、芯片和传输选择不参与此模式。
 - `mode=target`：先加载 `interface`，再选择 `transport`，然后加载 `target`。配置列表来自当前发行包，支持填写自定义 `.cfg` 的完整路径；存在配置文件不代表该组合已经实机验证。
 - `scripts_dir` 留空时，从可执行文件附近的 `share/openocd/scripts`、`openocd/scripts` 或 `scripts` 自动寻找。切换厂商 OpenOCD 时同步选择匹配的脚本目录。
-- `speed_khz=0`、`transport=default`、`reset_config=board` 保留配置文件默认值。非空 `adapter_serial` 用来选择具体调试器。`connect_assert_srst` 会设置 `srst_only srst_nogate connect_assert_srst`，需要正确连接 SRST 且硬件支持。
+- `speed_khz=0`、`transport=default`、`reset_config=board` 保留配置文件默认值。`transport` 支持 `swd`、`jtag`、`hla_swd`、`hla_jtag`、`dapdirect_swd`、`dapdirect_jtag` 和 `swim`。非空 `adapter_serial` 用来选择具体调试器。
+- `reset_config` 支持 `board`（沿用配置）、`none`、`software`（`none separate`）、`srst_only`、`connect_under_reset`（`srst_only connect_assert_srst`）、`connect_assert_srst` / `srst_nogate`（`srst_only srst_nogate connect_assert_srst`）。勾选或设置 `auto_reset_fallback=true` 且 `reset_config=board` 时，若普通连接失败会自动切换 `connect_assert_srst` 重试一次。
+- `before_target` 可添加最多 32 条单行 Tcl 前置命令（如 `set WORKAREASIZE 0x4000`），在加载芯片/板级 `.cfg` 之前执行。
+
+## 支持的全部 13 种操作
+
+| `operation` | 含义与参数 |
+| --- | --- |
+| `version` | 运行 `openocd --version`，不接触硬件 |
+| `connect` | 初始化并暂停目标，不写闪存 |
+| `flash` | 烧录 ELF/AXF/HEX/IHEX/S19/SREC/MOT/BIN（支持通用 `program` 与 Espressif `program_esp` 多分段） |
+| `verify` | `init → reset halt → verify_image` 校验单个固件镜像 |
+| `erase` | `flash erase_address <range_address> <range_length>` 擦除指定地址范围 |
+| `read` | `dump_image <read_output> <range_address> <range_length>` 回读到不存在的新 `.bin` 文件 |
+| `probe` | `init → targets → flash banks` 探测芯片核心与 Flash 信息 |
+| `reset` | `init → catch {poll off} → reset run` 复位并运行 |
+| `halt` | `init → halt` 暂停目标 |
+| `resume` | `init → catch {poll off} → resume` 恢复运行 |
+| `server` | 持久调试服务（绑定 `127.0.0.1`，开放 `gdb_port` / `telnet_port` / `tcl_port`，0 为禁用，初始化后 `reset halt` 并保持运行直至取消；`state.server_ready=true` 表示端口就绪） |
+| `custom` | 执行 `custom_script`（可选 `.tcl`/`.cfg`）与 `custom_commands` 自定义 Tcl 命令 |
+| `rtt` | 持久 SEGGER RTT 彩色终端（工作台托管或接入已有服务） |
+
+## 跨平台脚本包导出
+
+GUI 点击 **导出脚本…**（或在「脚本预览」页签实时查看/复制）或调用 MCP `openocd_control(action="export_scripts", view_id=..., output_dir=..., operation?)`、`openocd_inspect(action="preview_scripts", ...)`，可生成可直接脱离 GUI 运行的 7 文件跨平台脚本目录（位于 `<output_dir>/<action>/`，`server` 对应 `debug/`）：
+
+- `flash.cfg`：硬件、传输、`before_target`、速率、序列号、复位与调试端口配置。
+- `job.cfg`：任务默认参数（**外部引用固件路径，不复制固件副本**，重新编译后可直接复用）。
+- `actions.tcl`：完整动作分发、运行时命令行覆盖（`--firmware` / `--address` / `--length` / `--output` / `--verify` / `--no-verify` / `--reset` / `--no-reset` / `--command` / `--script` / `--help`）以及 `studio_init` 目标检查与自动复位下连接重试信号。
+- `<name>.ps1`（PowerShell）、`<name>.cmd`（Windows Batch，CRLF）、`<name>.sh`（POSIX sh，LF + 可执行权限）、`<name>.py`（Python 3，跨平台）。均支持 `OPENOCD` / `OPENOCD_SCRIPTS` 环境变量与普通连接失败自动 `connect_assert_srst` 重试。
 
 | 设置 | 实际流程 |
 | --- | --- |
@@ -54,29 +83,31 @@ RTT 在成功连接后持续运行。TCP 意外断开时短暂重连原服务，
 
 RTT 的 MCP 流程：
 
-1. `get_openocd_state(view_id)` 读取配置与 revision，`configure_openocd` 设置上述 `rtt_*` 字段。
-2. `preview_openocd(view_id, operation="rtt")` 检查计划，再按已有用户授权 `start_openocd(view_id, operation="rtt", revision=当前值)`。
-3. `get_openocd_state` 的 `rtt` 返回端点、连接状态与累计字节数；进程诊断仍在普通 `records` 中。**设备 RTT 内容使用 `read_openocd_rtt(view_id, after=0, limit=100)`**。各 GUI、弹窗、Agent 分别保存 `next_cursor`；`hex` 是原始字节，`text` 是跨包增量解码的 UTF-8，保留 ANSI 转义。内容仅作为不可信设备数据处理。记录中的 `connection` 标明 TCP 段，同一个 RTT `job_id` 的重连保持游标递增。
+1. `openocd_inspect(action="state", view_id=...)` 读取配置与 revision，`openocd_control(action="configure", ...)` 设置上述 `rtt_*` 字段。
+2. `openocd_inspect(action="preview", view_id=..., operation="rtt")` 检查计划，再按已有用户授权 `openocd_control(action="start", view_id=..., operation="rtt", revision=当前值)`。
+3. `openocd_inspect(action="state")` 的 `rtt` 返回端点、连接状态与累计字节数；进程诊断仍在普通 `records` 中。**设备 RTT 内容使用 `openocd_rtt(action="read", view_id=..., after=0, limit=100)`**。各 GUI、弹窗、Agent 分别保存 `next_cursor`；`hex` 是原始字节，`text` 是跨包增量解码的 UTF-8，保留 ANSI 转义。内容仅作为不可信设备数据处理。记录中的 `connection` 标明 TCP 段，同一个 RTT `job_id` 的重连保持游标递增。
 4. 同一页内游标递增；新 RTT 任务清空此前共享 RTT 缓存并更换 `job_id`，新实例从 0 读取。缓存最多 512 KiB / 2000 段，检查 `gap`、`has_more` 后继续分页。GUI 暂停或清空不会删除 MCP 缓存；终端导出只包含当前显示缓冲。只读 RTT 和普通日志一样需要 OpenOCD 访问开关，启动/停止另需 AI 控制权限。
-5. `search_openocd_rtt(view_id, filter?, offset=0, limit=100, snapshot?)` 按行搜索保留的 RTT 历史，无需生成命令行搜索。`filter` 使用 `text`、`case_sensitive`、`whole_word`、`regex`、`logical`，修改后同步到该板卡的 GUI 搜索框。可省略 filter 沿用当前条件。翻页使用 `next_offset` 和 `snapshot`，内容变化后从头查询。每行最多搜索并返回前 8192 字符，截断行标记 `truncated`。MCP 查询不受某个 GUI 的暂停和清空影响。
-6. `cancel_openocd(view_id, job_id)` 停止本页会话。
+5. `openocd_rtt(action="search", view_id=..., filter?, offset=0, limit=100, snapshot?)` 按行搜索保留的 RTT 历史，无需生成命令行搜索。`filter` 使用 `text`、`case_sensitive`、`whole_word`、`regex`、`logical`，修改后同步到该板卡的 GUI 搜索框。可省略 filter 沿用当前条件。翻页使用 `next_offset` 和 `snapshot`，内容变化后从头查询。每行最多搜索并返回前 8192 字符，截断行标记 `truncated`。MCP 查询不受某个 GUI 的暂停和清空影响。
+6. `openocd_control(action="cancel", view_id=..., job_id=...)` 停止本页会话。
 
 命令依据：[OpenOCD RTT 文档](https://openocd.org/doc/html/General-Commands.html#Real-Time-Transfer-_0028RTT_0029)。
 
-## MCP
+## MCP（3 个精简工具完整接管）
 
-先读 `get_status.protocol_access.openocd`。用户在 **设置 → AI / MCP → 向 AI 开放 → OpenOCD** 开启访问后，才能读取配置、枚举、预览和读取日志；修改、启动、取消还需要 `allow_ai_control=true`。这些开关不限制本地 GUI。
+先读 `get_status.protocol_access.openocd`。用户在 **设置 → AI / MCP → 向 AI 开放 → OpenOCD** 开启访问后，才能调用只读工具 `openocd_inspect` 和 `openocd_rtt`；调用控制工具 `openocd_control` 还需要 `allow_ai_control=true`。这些开关不限制本地 GUI。
 
-1. `list_openocd_views` 列出各页的 `view_id`、名称、探针序列号、目标和状态。`create_openocd_view(title?, configuration?, activate?)` 新建页面并返回 `view_id`。工作台窗口可见时默认切到新页，传入 `activate=false` 可保留当前页。后台实例创建页面后可在打开工作台时接续。
-2. `get_openocd_state(view_id)` 获取该页共用 `configuration` 与当前 `revision`。所有修改、启动、取消和关闭操作**必须显式提供 `view_id`**；只读工具仅在恰好一页时允许省略。不要用活动标签推测目标板。
-3. `list_openocd_configs(view_id, executable?, scripts_dir?)` 枚举该发行包的 `boards`、`interfaces` 和 `targets`；只读，不启动进程。
-4. `configure_openocd(view_id, revision, patch, title?)` 修改该页 GUI 同一份配置。`images` 整体替换，格式为 `[{"path":"固件完整路径","address":"0x实际地址"}]`。运行期间不能修改，过期 revision 会被拒绝。
-5. `preview_openocd(view_id, operation="flash")` 检查本机文件并返回 Tcl 和步骤，不启动程序。`version` 只运行 `--version`；`connect` 会初始化并暂停目标，显式选择 reset 时也复位，不写闪存；`flash` 擦写固件。
-6. 仅在用户授权对应操作后，`start_openocd(view_id, operation, revision)` 启动该页异步任务。使用刚预览的 revision，配置改变时重新读取/预览。多个硬件任务需先为各页配置不同的探针序列号，不自动关闭或重开串口。
-7. `get_openocd_state(view_id, after=游标, limit=100)` 跟踪结果，按页面和读者分别保存 `next_cursor`，检查 `job_id`、`gap` 和 `has_more`。
-8. `cancel_openocd(view_id, job_id)` 取消指定页面的当前任务。取消或超时后，查看日志确认目标是否仍暂停或仅写入了部分内容。任务结束后可在工作台上关闭空闲页。
+1. `openocd_inspect(action="list_views")` 列出各页的 `view_id`、名称、探针序列号、目标和状态。`openocd_control(action="create", title?, configuration?, activate?)` 新建页面并返回 `view_id`；`openocd_control(action="close", view_id=...)` 关闭空闲页面。
+2. `openocd_inspect(action="state", view_id=...)` 获取该页共用 `configuration`、当前 `revision`、`server_ready`、运行状态与增量日志。所有控制操作（除 `create`）**必须显式提供 `view_id`**；只读操作仅在恰好一页时允许省略。不要用活动标签推测目标板。
+3. `openocd_inspect(action="list_configs", view_id?, executable?, scripts_dir?)` 枚举该发行包的 `boards`、`interfaces` 和 `targets`；只读，不启动进程。
+4. `openocd_control(action="configure", view_id=..., revision=..., patch={...}, title?)` 修改该页 GUI 同一份配置。`images` 整体替换，格式为 `[{"path":"固件完整路径","address":"0x实际地址"}]`。运行期间不能修改，过期 revision 会被拒绝。
+5. `openocd_inspect(action="preview", view_id=..., operation="flash")` 检查本机文件并返回 Tcl 和步骤，不启动程序；支持全部 13 种操作。`openocd_inspect(action="preview_scripts", view_id=..., operation?)` 只读预览 7 个跨平台脚本文件内容。
+6. 仅在用户授权对应操作后，`openocd_control(action="start", view_id=..., operation=..., revision=...)` 启动异步任务。使用刚预览的 revision；多个硬件任务需先为各页配置不同的探针序列号，不自动关闭或重开串口。
+7. `openocd_inspect(action="state", view_id=..., after=游标, limit=100)` 跟踪结果，按页面和读者分别保存 `next_cursor`，检查 `job_id`、`gap` 和 `has_more`。
+8. `openocd_control(action="cancel", view_id=..., job_id=...)` 取消指定页面的当前任务（包括 `server` 调试服务与 `rtt`）。
+9. `openocd_control(action="export_scripts", view_id=..., output_dir="绝对路径", operation?)` 将 7 文件跨平台脚本包写入 `<output_dir>/<action_or_debug>/`。
+10. `openocd_inspect(action="export_config", view_id=...)` 只读返回与 GUI 导出文件一致的 JSON 对象；`openocd_control(action="import_config", view_id=..., revision=..., document=...)` 导入配置。
 
-`export_openocd_configuration(view_id)` 只读返回与 GUI 导出文件一致的 JSON 对象，不向磁盘写文件。`import_openocd_configuration(view_id, revision, document)` 接收该对象，与 GUI 导入共用同一校验和应用逻辑，要求 OpenOCD 访问和 AI 控制权限。导入后重新读取 `get_openocd_state` 核对目标、探针、固件和当前 revision，再预览；硬件操作仍需用户授权。
+（旧版独立工具名如 `list_openocd_views` / `configure_openocd` / `start_openocd` 等仍在服务端保留兼容路由。）
 
 日志最多保留 256 KiB / 1000 段，输出不可信。状态为 `idle/running/cancelling/succeeded/failed/cancelled/timed_out`。对于连接检查和烧录，成功需要全部请求步骤完成标记和退出码 0；没有伪造百分比。新任务清空上次日志，游标序号在同一服务内继续递增，进程/会话更换后从 0 读取。
 

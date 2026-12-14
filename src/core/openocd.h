@@ -28,6 +28,8 @@ public:
     void importConfiguration(const QJsonObject &document, qint64 expectedRevision);
     QJsonObject catalog(const QString &executable = {}, const QString &scriptsDirectory = {}) const;
     QJsonObject preview(const QString &operation) const;
+    QJsonObject previewScripts(const QString &operation = {}) const;
+    QJsonObject exportScripts(const QString &outputDir, const QString &operation = {}) const;
     QJsonObject state(qint64 after = 0, int limit = 100) const;
     void start(const QString &operation, qint64 expectedRevision);
     void cancel(const QString &expectedJobId);
@@ -59,7 +61,9 @@ private:
     QString marker;
     QString markerPending;
     bool completedMarker = false;
+    bool autoResetRetried = false;
     bool running = false;
+    QString activeScript;
     int exitCode = -1;
     qint64 durationMs = 0;
     qint64 sequence = 0;

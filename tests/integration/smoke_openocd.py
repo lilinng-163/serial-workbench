@@ -21,23 +21,28 @@ async def check(url, bridge, config, rtt_fixture=None):
         async with ClientSession(read, write) as client:
             await client.initialize()
             tools = {item.name: item for item in (await client.list_tools()).tools}
-            assert len(tools) == 35
-            assert "close_openocd_view" not in tools
+            assert len(tools) == 11, list(tools.keys())
             assert all(name in tools for name in (
-                "get_openocd_state", "read_openocd_rtt", "search_openocd_rtt", "list_openocd_configs", "configure_openocd",
-                "preview_openocd", "start_openocd", "cancel_openocd",
-                "list_openocd_views", "create_openocd_view",
-                "export_openocd_configuration", "import_openocd_configuration"))
-            state = unpack(await client.call_tool("get_openocd_state"))
+                "read_usage_guide", "get_status", "manage_connection", "send_data",
+                "read_channel", "search_logs", "frame_script", "model_3d",
+                "openocd_inspect", "openocd_control", "openocd_rtt"))
+            state = unpack(await client.call_tool("openocd_inspect", {"action": "state"}))
             view_id = state["view_id"]
-            state = unpack(await client.call_tool("configure_openocd", {
-                "view_id": view_id, "revision": state["revision"], "patch": config, "title": "Board A"}))
-            catalog = unpack(await client.call_tool("list_openocd_configs", {"view_id": view_id}))
+            state = unpack(await client.call_tool("openocd_control", {
+                "action": "configure", "view_id": view_id, "revision": state["revision"], "patch": config, "title": "Board A"}))
+            catalog = unpack(await client.call_tool("openocd_inspect", {"action": "list_configs", "view_id": view_id}))
             assert not catalog["error"] and "board/fixture.cfg" in catalog["boards"]
-            preview = unpack(await client.call_tool("preview_openocd", {"view_id": view_id, "operation": "flash"}))
+            preview = unpack(await client.call_tool("openocd_inspect", {"action": "preview", "view_id": view_id, "operation": "flash"}))
             assert preview["writes_flash"] and preview["revision"] == state["revision"]
-            second = unpack(await client.call_tool("create_openocd_view", {
-                "title": "Board B", "configuration": {**config, "adapter_serial": "PROBE-B"}}))
+            script_preview = unpack(await client.call_tool("openocd_inspect", {
+                "action": "preview_scripts", "view_id": view_id, "operation": "flash"}))
+            assert script_preview["dir_name"] == "flash" and len(script_preview["files"]) == 7
+            export_root = Path(config["scripts_dir"]).parent / "mcp-exported-scripts"
+            script_export = unpack(await client.call_tool("openocd_control", {
+                "action": "export_scripts", "view_id": view_id, "output_dir": str(export_root), "operation": "server"}))
+            assert script_export["dir_name"] == "debug" and (Path(script_export["output_dir"]) / "debug.ps1").is_file()
+            second = unpack(await client.call_tool("openocd_control", {
+                "action": "create", "title": "Board B", "configuration": {**config, "adapter_serial": "PROBE-B"}}))
             second_id = second["view_id"]
             assert second_id != view_id
             assert (await client.call_tool("get_openocd_state")).isError

@@ -35,7 +35,7 @@ Built with **Qt 6 and C++17**. The Windows application and its native MCP bridge
 | 🕘 **Version history** | Review the latest three stable releases in Settings, download verified installers, and see the running version in the status bar. |
 | 🎛️ **Serial controls** | Sliders, numeric inputs, switches, buttons and choices; groups, draggable/resizable cards that follow window width, presets and per-control automatic sending. |
 | 📦 **Files & protocols** | Paced raw file sending, XMODEM-CRC and XMODEM-1K file transfer, and C-style frame scripts with persistent state and checksum helpers. |
-| 💾 **OpenOCD (development)** | Independent workbench tabs for multiple boards, each with shared GUI/MCP configuration, job and logs. JSON configuration import/export, searchable board/probe/target choices, selectable initialization/reset, firmware addresses, verification and cancellation. Parallel jobs use distinct probe serial numbers. Separate Firmware and RTT workspaces keep configuration tabs available for viewing during active sessions. RTT has a full-width ANSI terminal, separate connection settings, native GUI/MCP search, a resizable floating viewer, independent MCP reads, an optional shared GDB server, and connection to an existing RTT server. Uses an external OpenOCD installation. [Guide](skills/serial-workbench/references/openocd.md). |
+| 💾 **OpenOCD** | Independent workbench tabs for multiple boards with shared GUI/MCP state. Supports **13 operations** (`version`, `connect`, `flash`, `verify`, `erase`, `read`, `probe`, `reset`, `halt`, `resume`, persistent GDB/Telnet/Tcl `server`, `custom` Tcl, and `rtt`), ELF/AXF/HEX/S19/MOT/BIN images, `SWIM` transport, `before_target` Tcl, automatic `connect_assert_srst` retry, JSON config import/export, and **7-file cross-platform script bundle export** (`flash.cfg`, `job.cfg`, `actions.tcl`, `.ps1`, `.cmd`, `.sh`, `.py`). Full-width ANSI RTT terminal with native GUI/MCP search. Uses an external OpenOCD installation. [Guide](skills/serial-workbench/references/openocd.md). |
 | 🤖 **AI collaboration** | Streamable HTTP and STDIO MCP, protocol-level access switches, read-only defaults and an explicit AI control permission. |
 | 🎨 **Workspace** | Detachable tabs, light/dark themes, a color picker and hex theme colors, custom backgrounds, data fonts and per-page clear actions. |
 
@@ -62,7 +62,7 @@ Screenshots are captured from the application using generated example data and l
 
 **[Download the latest release →](https://github.com/lilinng-163/serial-workbench/releases/latest)**
 
-v0.15.49 fixes disappearing cursors and window caption buttons when maximizing/entering full screen on Windows, and detaches background runtimes from MCP host Job Objects to prevent unexpected exits. [Release notes](docs/releases/0.15.49.md).
+v0.15.50 streamlines MCP to 11 tools with full legacy compatibility, adds full AI control over all 13 OpenOCD operations plus 7-file cross-platform script export, enables direct inline search in OpenOCD dropdowns, and fixes first-launch update checks. [Release notes](docs/releases/0.15.50.md).
 
 | Package | Use it when… |
 | --- | --- |
@@ -74,6 +74,8 @@ v0.15.49 fixes disappearing cursors and window caption buttons when maximizing/e
 The installer includes the runtime libraries and MCP bridge. SSH uses the Windows OpenSSH client (`ssh.exe`). The installer detects GUI/background runtimes and MCP bridges and offers to save settings, close them and continue; silent mode requires explicit `/CLOSEAPPLICATIONS` consent. Reconnect your Agent after upgrading. Installer settings are kept in `%LOCALAPPDATA%/SerialWorkbench/settings.json`; portable settings live beside the executable. See [installation and upgrades](docs/windows-installer.md).
 
 The Windows installer adds a direct Start menu app entry with the transparent logo, and migrates the older shortcut folder on upgrade.
+
+Startup update checks retry after 5, 15 and 60 seconds if both feeds fail, and opening the desktop window from an already-running background instance immediately checks for updates. Successful checks keep the normal six-hour interval.
 
 ## Quick start
 
@@ -94,7 +96,7 @@ No device nearby? Select **Demo · 演示波形** as a waveform data source, or 
 ```
 
 
-MCP clients can call `list_search_views` and `search_logs` to use the actual GUI filters, and `get_frame_script`, `validate_frame_script`, `set_frame_script` to inspect, test and apply serial parsers. Writes require AI control permission and a current revision; unsaved GUI edits are protected. The installer preselects skill components for detected Agents; Settings → AI / MCP → Agent 接入 → 配置 skill can install or update them later. Startup and port changes check Agent MCP addresses without rewriting configuration. See [Agent integration](docs/agent-integration.md).
+MCP clients use a streamlined set of **11 action-based tools** (with full backward compatibility for legacy tool names): `search_logs` for native GUI search, `frame_script` to inspect, validate and apply serial parsers, `model_3d` for 3D telemetry views, and `openocd_inspect` / `openocd_control` / `openocd_rtt` for complete OpenOCD hardware control and cross-platform script export. Writes require AI control permission and a current revision; unsaved GUI edits are protected. The installer preselects skill components for detected Agents; Settings → AI / MCP → Agent 接入 → 配置 skill can install or update them later. Startup and port changes check Agent MCP addresses without rewriting configuration. See [Agent integration](docs/agent-integration.md).
 
 When changing a parser through MCP, include matching HEX `sample_chunks` in `set_frame_script` to update the GUI trial inputs too. Validate them offline first; unsaved trial edits are protected. The script editor uses the shared skill/guide workflow and no longer has a separate AI prompt window.
 
@@ -225,21 +227,23 @@ Without `--url`, the bridge starts or reuses the background runtime. An explicit
 
 The application provides **25 client adapters** and **16 skill installation targets**, including Cursor, VS Code / Copilot, Cline, Kilo, Kiro, Qoder, Zed, Antigravity and Qwen Code. Use the searchable Settings panel or `SerialWorkbenchCLI agents`. Antigravity App, IDE and CLI share the global MCP and skill directories under `~/.gemini/config/`. Each adapter offers configuration export; clients with unverified or version-dependent storage paths use manual import. `export-agent generic` covers other compatible MCP clients. See the [format and path reference](docs/agent-integration.md).
 
-### What the agent can do
+### What the agent can do (11 streamlined MCP tools)
 
-| Goal | MCP tools |
+| Goal | MCP tool |
 | --- | --- |
-| Discover sessions and ports | `get_status`, `list_connections`, `list_serial_ports` |
-| Read raw device output | `read_events` with the exact `channel_id` for the connection you want |
-| Inspect parsed data | `read_waveform`, `read_structured`, `read_script_results` |
-| Search the GUI display | `list_search_views`, `search_logs` — share case, whole-word, regex and logical switches with the GUI |
-| Inspect or test a serial parser | `get_frame_script`, `validate_frame_script` — offline tests leave the live parser unchanged |
-| Apply a serial parser | `set_frame_script` — requires AI control permission and the latest revision; protects unsaved GUI edits |
-| Import / configure a shared 3D page | `open_model_view`, `configure_model_view` — local STL / OBJ / PLY, telemetry mappings, color, position and camera; requires AI control |
-| Inspect / capture a 3D model | `list_model_views`, `get_model_state`, `capture_model_view` — transforms, bounds, adopted frame sequences and native MCP PNG images |
-| Transfer model settings between Agent sessions | `export_model_configuration`, `import_model_configuration` — versioned JSON shared with GUI import/export, with bindings, a field guide and example frame; importing requires AI control and the latest revision and never opens hardware |
-| Learn the workflow / parser syntax | `read_usage_guide` |
-| Send data or manage connections | `send_data`, `open_connection`, `close_connection` — requires AI control permission |
+| Learn the workflow / parser / OpenOCD / 3D guide | `read_usage_guide` (`overview`, `frame_script`, `cli`, `model3d`, `agents`, `openocd`) |
+| Discover sessions, permissions and serial ports | `get_status` (pass `include_ports=true` to enumerate serial ports) |
+| Open or close connections | `manage_connection` (`action=open\|close`) — requires AI control permission |
+| Send bytes or commands | `send_data` — requires AI control permission |
+| Read raw output, waveforms, JSON/XML or script results | `read_channel` (`channel_id` + `kind=events\|waveform\|structured\|script_results`) with independent cursors |
+| List or search the native GUI display | `search_logs` (`action=list_views\|search`) — shares case, whole-word, regex and logical switches with the GUI |
+| Inspect, test or apply a C-style serial parser | `frame_script` (`action=get\|validate\|set`) — `set` requires AI control and current revision |
+| Full 3D telemetry view lifecycle & PNG capture | `model_3d` (`action=list\|open\|state\|configure\|capture\|export\|import`) |
+| Read-only OpenOCD inspection & script preview | `openocd_inspect` (`action=list_views\|list_configs\|state\|preview\|export_config\|preview_scripts`) |
+| Complete OpenOCD control & 7-file script export | `openocd_control` (`action=create\|close\|configure\|import_config\|start\|cancel\|export_scripts`) — all 13 operations including persistent GDB/Telnet/Tcl `server`, `erase`, `read`, `verify`, `probe`, `custom`, `rtt`; requires OpenOCD access & AI control |
+| Read or search OpenOCD RTT logs | `openocd_rtt` (`action=read\|search`) — independent cursors and GUI-synced search |
+
+All legacy granular tool names remain accepted by the server for backward compatibility.
 
 Example prompts:
 

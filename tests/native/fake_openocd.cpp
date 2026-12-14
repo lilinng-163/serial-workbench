@@ -39,12 +39,22 @@ int main(int argc, char **argv)
     {
         for (int index = 0; index < 700; ++index) { std::cout << std::string(1024, 'x') << '\n'; }
     }
+    if (mode == "retry-on-srst" && script.find("connect_assert_srst") == std::string::npos)
+    {
+        std::cerr << "Error: normal init failed, needs connect_assert_srst\n" << std::flush;
+        return 7;
+    }
     std::cout << "Info : process fixture; no device access\n";
     const auto start = script.find("echo SW_OPENOCD_COMPLETE_");
     if (start != std::string::npos && mode != "missing-marker")
     {
         const auto marker = start + 5;
-        std::cout << script.substr(marker, script.find('\n', marker) - marker) << '\n';
+        std::cout << script.substr(marker, script.find('\n', marker) - marker) << '\n' << std::flush;
+    }
+    if (mode == "server")
+    {
+        std::this_thread::sleep_for(std::chrono::seconds(30));
+        return 0;
     }
     if (mode == "failure")
     {

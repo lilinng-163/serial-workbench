@@ -2185,8 +2185,17 @@ Window::Window(Engine *owner, McpServer *service, const QString &path, Window *m
 
         connect(updater, &UpdateService::updateAvailable, this, [this](const QString &version)
         {
-            updateButton->setText(QString("发现新版本 v%1  ↓").arg(version));
-            updateButton->setToolTip(QString("查看 Serial Workbench v%1 的更新说明").arg(version));
+            if (updater->latestRelease() && updater->latestRelease()->version == version
+                && !updater->downloadedInstaller().isEmpty())
+            {
+                updateButton->setText("更新已下载 · 查看并安装");
+                updateButton->setToolTip("安装包已校验，点击打开更新窗口");
+            }
+            else
+            {
+                updateButton->setText(QString("发现新版本 v%1  ↓").arg(version));
+                updateButton->setToolTip(QString("查看 Serial Workbench v%1 的更新说明").arg(version));
+            }
             updateButton->show();
         });
         connect(updateButton, &QAbstractButton::clicked, this, [this]
@@ -2380,11 +2389,25 @@ Window::Window(Engine *owner, McpServer *service, const QString &path, Window *m
     if (updater && QGuiApplication::platformName() != "offscreen"
         && !QCoreApplication::arguments().contains("--screenshot"))
     {
-        QTimer::singleShot(2000, updater, &UpdateService::check);
+        startupUpdateTimer = new QTimer(updater);
+        startupUpdateTimer->setSingleShot(true);
+        startupUpdateTimer->setInterval(2000);
+        connect(startupUpdateTimer, &QTimer::timeout, this, &Window::checkForUpdates);
+        startupUpdateTimer->start();
         auto updateTimer = new QTimer(updater);
         updateTimer->setInterval(6 * 60 * 60 * 1000);
-        connect(updateTimer, &QTimer::timeout, updater, &UpdateService::check);
+        connect(updateTimer, &QTimer::timeout, this, &Window::checkForUpdates);
         updateTimer->start();
+    }
+}
+
+void Window::checkForUpdates()
+{
+    if (startupUpdateTimer) { startupUpdateTimer->stop(); }
+    if (updater && QGuiApplication::platformName() != "offscreen"
+        && !QCoreApplication::arguments().contains("--screenshot"))
+    {
+        updater->check();
     }
 }
 

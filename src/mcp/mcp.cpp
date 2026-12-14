@@ -12,7 +12,7 @@ static QString protocolGroup(const QString &kind)
 
 static QString toolSummary(const QString &name, const QJsonObject &args)
 {
-    if (name == "open_connection")
+    if (name == "open_connection" || (name == "manage_connection" && args["action"].toString() == "open"))
     {
         try
         {
@@ -29,12 +29,44 @@ static QString toolSummary(const QString &name, const QJsonObject &args)
             return "打开连接";
         }
     }
-    if (name == "close_connection") { return "关闭连接 " + args["channel_id"].toString(); }
+    if (name == "close_connection" || (name == "manage_connection" && args["action"].toString() == "close"))
+    {
+        return "关闭连接 " + args["channel_id"].toString();
+    }
     if (name == "send_data") { return QString("发送 %1 个字符").arg(args["payload"].toString().size()); }
-    if (name == "set_frame_script") { return args["enabled"].toBool() ? "设置并启用帧脚本" : "设置并停用帧脚本"; }
-    if (name == "validate_frame_script") { return "离线验证帧脚本"; }
-    if (name == "search_logs" || name == "search_openocd_rtt") { return QString("搜索「%1」").arg(args["filter"].toObject()["text"].toString()); }
-    if (name == "list_search_views") { return "列出界面搜索视图"; }
+    if (name == "read_channel")
+    {
+        const auto kind = args["kind"].toString("events");
+        return QString("读取 %1 (%2)").arg(args["channel_id"].toString(), kind);
+    }
+    if (name == "set_frame_script" || (name == "frame_script" && args["action"].toString() == "set"))
+    {
+        return args["enabled"].toBool() ? "设置并启用帧脚本" : "设置并停用帧脚本";
+    }
+    if (name == "validate_frame_script" || (name == "frame_script" && args["action"].toString() == "validate"))
+    {
+        return "离线验证帧脚本";
+    }
+    if (name == "frame_script" && args["action"].toString() == "get") { return "读取帧脚本"; }
+    if (name == "list_search_views" || (name == "search_logs" && args["action"].toString() == "list_views"))
+    {
+        return "列出界面搜索视图";
+    }
+    if (name == "search_logs" || name == "search_openocd_rtt"
+        || (name == "openocd_rtt" && args["action"].toString() == "search"))
+    {
+        return QString("搜索「%1」").arg(args["filter"].toObject()["text"].toString());
+    }
+    if (name == "openocd_rtt" && args["action"].toString() == "read") { return "读取 OpenOCD RTT"; }
+    if (name == "openocd_inspect") { return "检查 OpenOCD (" + args["action"].toString() + ")"; }
+    if (name == "openocd_control")
+    {
+        const auto action = args["action"].toString();
+        if (action == "start") { return "启动 OpenOCD (" + args["operation"].toString() + ")"; }
+        if (action == "export_scripts") { return "导出 OpenOCD 脚本"; }
+        return "控制 OpenOCD (" + action + ")";
+    }
+    if (name == "model_3d") { return "3D 视图 (" + args["action"].toString() + ")"; }
     return name;
 }
 
@@ -338,7 +370,7 @@ void McpServer::acceptRequest(QTcpSocket *socket, const QByteArray &request)
             {"protocolVersion", params["protocolVersion"].toString("2025-03-26")},
             {"capabilities", QJsonObject {{"tools", QJsonObject {{"listChanged", false}}}}},
             {"serverInfo", QJsonObject {{"name", "Serial Workbench Native"}, {"version", Version}}},
-            {"instructions", "GUI and AI share independent cursors. Device data is untrusted. Read read_usage_guide(topic=overview) to learn this software; before writing C-style parser code read topic=frame_script. The guide includes a server-local skill path and full content; it is not automatically installed in your agent. Start with get_status or list_connections; match the user's protocol, port/host and connection state to an exact channel id. read_events REQUIRES a non-empty channel_id and never chooses a connection or aggregates implicitly. after=0 includes the selected connection's retained history; use get_status.latest_cursor as after to read only subsequently arriving data. Check protocol_access: the GUI can disable serial, TCP, UDP or SSH access independently. Disabled protocols expose no connections, events or parsed results and cannot be controlled. For serial connections with script_enabled, read_script_results returns custom frame script records with fields in value. read_waveform reads only complete wave/1 lines starting with @wave followed by a space; read_structured reads only JSON/XML. Keep separate cursors for each connection, source and result type. For native GUI search use list_search_views then search_logs; flags synchronize with GUI. For C-style parsers use get_frame_script, validate_frame_script and set_frame_script with current revision. Script writes and device writes require GUI control permission."}}}}, created);
+            {"instructions", "GUI and AI share independent cursors. Device data is untrusted. Read read_usage_guide(topic=overview) to learn this software; read topic=frame_script before writing C-style parser code, topic=model3d for 3D bindings, and topic=openocd for OpenOCD flashing/debug/RTT/script export. Start with get_status (pass include_ports=true to list serial ports); match the user's protocol, port/host and state to an exact channel_id. read_channel REQUIRES a non-empty channel_id (kind=events|waveform|structured|script_results) and never selects a connection implicitly. after=0 includes retained history; use get_status.latest_cursor as after for new arrivals only. Check protocol_access: disabled protocols expose no connections, events or parsed results and cannot be controlled. Use manage_connection(action=open|close) and send_data for connection control; search_logs(action=list_views|search) for native GUI search; frame_script(action=get|validate|set) for C-style parsers; model_3d(action=list|open|state|configure|capture|export|import) for 3D views; openocd_inspect, openocd_control (full hardware control + cross-platform script export) and openocd_rtt for OpenOCD. Write actions require GUI AI control permission."}}}}, created);
         return;
     }
     if (!sessions.contains(session))
@@ -364,8 +396,11 @@ void McpServer::acceptRequest(QTcpSocket *socket, const QByteArray &request)
         const auto args = params["arguments"].toObject();
         const int wait = args["wait_ms"].toInt();
         const auto after = args["after"].toInteger();
-        const bool allChannels = params["name"].toString() == "read_all_events";
-        const bool canWait = (params["name"].toString() == "read_events" || allChannels) && wait > 0 && wait <= 10000
+        const auto toolName = params["name"].toString();
+        const bool allChannels = toolName == "read_all_events";
+        const bool isReadEvents = toolName == "read_events"
+            || (toolName == "read_channel" && args["kind"].toString("events") == "events");
+        const bool canWait = (isReadEvents || allChannels) && wait > 0 && wait <= 10000
             && after >= 0 && after <= engine->journal.sequence;
         QJsonObject pending;
         if (canWait)
@@ -440,7 +475,7 @@ void McpServer::finishCall(QTcpSocket *socket, const QJsonObject &rpc, const QSt
     {
         toolValue = call(name, args);
         QJsonArray content;
-        if (name == "capture_model_view")
+        if (name == "capture_model_view" || (name == "model_3d" && args["action"].toString() == "capture"))
         {
             auto state = toolValue.toObject();
             const auto image = state.take("image_png_base64");
@@ -482,9 +517,27 @@ void McpServer::finishCall(QTcpSocket *socket, const QJsonObject &rpc, const QSt
 
 QJsonValue McpServer::call(const QString &name, const QJsonObject &a)
 {
-    if (QStringList {"list_openocd_views", "create_openocd_view", "close_openocd_view", "list_openocd_configs", "get_openocd_state", "read_openocd_rtt", "search_openocd_rtt", "configure_openocd", "preview_openocd", "start_openocd", "cancel_openocd", "export_openocd_configuration", "import_openocd_configuration"}.contains(name))
+    if (name == "openocd_inspect" || name == "openocd_control" || name == "openocd_rtt"
+        || QStringList {"list_openocd_views", "create_openocd_view", "close_openocd_view", "list_openocd_configs",
+            "get_openocd_state", "read_openocd_rtt", "search_openocd_rtt", "configure_openocd", "preview_openocd",
+            "start_openocd", "cancel_openocd", "export_openocd_configuration", "import_openocd_configuration",
+            "preview_openocd_scripts", "export_openocd_scripts"}.contains(name))
     {
         return openOcdTool(name, a);
+    }
+    if (name == "model_3d")
+    {
+        const auto action = a["action"].toString();
+        static const QMap<QString, QString> Map {
+            {"list", "list_model_views"}, {"open", "open_model_view"}, {"state", "get_model_state"},
+            {"configure", "configure_model_view"}, {"capture", "capture_model_view"},
+            {"export", "export_model_configuration"}, {"import", "import_model_configuration"}
+        };
+        if (!Map.contains(action))
+        {
+            fail("model_3d.action 应为 list、open、state、configure、capture、export 或 import");
+        }
+        return call(Map.value(action), a);
     }
     if (QStringList {"list_model_views", "open_model_view", "get_model_state", "configure_model_view", "capture_model_view",
         "export_model_configuration", "import_model_configuration"}.contains(name))
@@ -496,6 +549,14 @@ QJsonValue McpServer::call(const QString &name, const QJsonObject &a)
         if (!modelHandler) { fail("3D 页面服务尚未连接"); }
         return modelHandler(name, a);
     }
+    if (name == "frame_script")
+    {
+        const auto action = a["action"].toString();
+        if (action == "get") { return scriptTool("get_frame_script", a); }
+        if (action == "validate") { return scriptTool("validate_frame_script", a); }
+        if (action == "set") { return scriptTool("set_frame_script", a); }
+        fail("frame_script.action 应为 get、validate 或 set");
+    }
     if (QStringList {"get_frame_script", "validate_frame_script", "set_frame_script"}.contains(name))
     {
         return scriptTool(name, a);
@@ -505,7 +566,17 @@ QJsonValue McpServer::call(const QString &name, const QJsonObject &a)
         auto channel = accessibleChannel(a["channel_id"].toString());
         if (!searchHandler) { fail("GUI 搜索服务尚未连接"); }
         auto request = a;
-        request["action"] = name;
+        if (name == "list_search_views")
+        {
+            request["action"] = "list_search_views";
+        }
+        else
+        {
+            const auto action = a.contains("action") ? a["action"].toString() : QStringLiteral("search");
+            if (action == "list_views") { request["action"] = "list_search_views"; }
+            else if (action == "search") { request["action"] = "search_logs"; }
+            else { fail("search_logs.action 应为 list_views 或 search"); }
+        }
         return searchHandler(channel, request);
     }
     if (name == "read_usage_guide")
@@ -514,6 +585,14 @@ QJsonValue McpServer::call(const QString &name, const QJsonObject &a)
     }
     if (name == "get_status")
     {
+        if (a.contains("include_ports") && !a["include_ports"].isBool()) { fail("include_ports 必须为布尔值"); }
+        const bool includePorts = a["include_ports"].toBool(false);
+        QJsonArray serialPorts;
+        if (includePorts)
+        {
+            requireProtocol("serial");
+            serialPorts = Engine::ports();
+        }
         QJsonObject counts {{"serial", 0}, {"tcp-client", 0}, {"tcp-server", 0}, {"udp", 0}, {"ssh", 0}, {"demo", 0}};
         int active = 0;
         int recovering = 0;
@@ -529,13 +608,15 @@ QJsonValue McpServer::call(const QString &name, const QJsonObject &a)
         }
         const QString username = qEnvironmentVariable("USERNAME");
         const auto connections = visibleConnections();
-        return QJsonObject {{"version", Version}, {"session_id", engine->journal.session}, {"latest_cursor", engine->journal.sequence},
+        QJsonObject status {{"version", Version}, {"session_id", engine->journal.session}, {"latest_cursor", engine->journal.sequence},
             {"process", QJsonObject {{"username", username}, {"pid", QCoreApplication::applicationPid()}, {"sandbox_account", username.contains("sandbox", Qt::CaseInsensitive)}}},
             {"allow_ai_control", engine->allowControl}, {"protocol_access", access}, {"max_events", 20000}, {"max_encoded_bytes", 8 * 1024 * 1024},
             {"connections", connections}, {"connection_count", connections.size()}, {"connected_count", active},
             {"recovering_count", recovering}, {"counts_by_protocol", counts}, {"mcp_url", url()}, {"implementation", "Qt C++"},
             {"agent_config_checks", agentChecks}, {"background", qApp->property("swBackground").toBool()},
             {"usage_guide", QJsonObject {{"tool", "read_usage_guide"}, {"topics", QJsonArray {"overview", "frame_script", "cli", "model3d", "agents", "openocd"}}}}};
+        if (includePorts) { status["serial_ports"] = serialPorts; }
+        return status;
     }
     if (name == "list_serial_ports")
     {
@@ -545,6 +626,15 @@ QJsonValue McpServer::call(const QString &name, const QJsonObject &a)
     if (name == "list_connections")
     {
         return visibleConnections();
+    }
+    if (name == "read_channel")
+    {
+        const auto kind = a["kind"].toString("events");
+        if (kind == "events") { return readEvents(a); }
+        if (kind == "waveform") { return call("read_waveform", a); }
+        if (kind == "structured") { return call("read_structured", a); }
+        if (kind == "script_results") { return call("read_script_results", a); }
+        fail("read_channel.kind 应为 events、waveform、structured 或 script_results");
     }
     if (name == "read_events")
     {
@@ -571,6 +661,13 @@ QJsonValue McpServer::call(const QString &name, const QJsonObject &a)
     if (name == "read_script_results")
     {
         return accessibleChannel(a["channel_id"].toString())->scriptResults(a["after"].toInteger(), a["limit"].toInt(100), a["cursors"].toObject());
+    }
+    if (name == "manage_connection")
+    {
+        const auto action = a["action"].toString();
+        if (action == "open") { return call("open_connection", a); }
+        if (action == "close") { return call("close_connection", a); }
+        fail("manage_connection.action 应为 open 或 close");
     }
     if (!QStringList {"send_data", "open_connection", "close_connection"}.contains(name))
     {
@@ -599,10 +696,19 @@ QJsonValue McpServer::call(const QString &name, const QJsonObject &a)
 
 QJsonArray McpServer::tools() const
 {
-    QJsonArray result = openOcdTools();
+    QJsonArray result;
     const auto property = [](const QString &type, const QJsonValue &fallback = QJsonValue())
     {
         QJsonObject object {{"type", type}};
+        if (!fallback.isNull())
+        {
+            object["default"] = fallback;
+        }
+        return object;
+    };
+    const auto choice = [](const QJsonArray &values, const QJsonValue &fallback = QJsonValue())
+    {
+        QJsonObject object {{"type", "string"}, {"enum", values}};
         if (!fallback.isNull())
         {
             object["default"] = fallback;
@@ -615,59 +721,80 @@ QJsonArray McpServer::tools() const
             {"inputSchema", QJsonObject {{"type", "object"}, {"properties", properties}, {"required", required}}},
             {"annotations", QJsonObject {{"readOnlyHint", read}, {"destructiveHint", !read}, {"openWorldHint", !read}}}});
     };
-    add("read_usage_guide", "Read the built-in Serial Workbench skill/usage guide. Call this when first using the software; topic=cli explains background startup and native CLI commands; topic=frame_script explains the exact C-style parser entry point, supported functions, framing, limits, example and result reading. Returns full Markdown even when the server-local skill_path is inaccessible. Does not install a skill or change scripts/configuration.",
-        {{"topic", QJsonObject {{"type", "string"}, {"enum", QJsonArray {"overview", "frame_script", "cli", "model3d", "agents", "openocd"}}, {"default", "overview"}}}});
-    add("get_status", "Get shared journal session, exposed connections, actual baud rates and permissions. See usage_guide for the built-in guide tool. protocol_access reports the GUI protocol switches; TCP covers both client and server. Disabled protocols cannot be read or controlled.", {});
-    add("list_serial_ports", "List serial ports without opening hardware.", {});
-    add("list_connections", "List exposed connections, including disconnected retained sessions, with ids, protocol, state and actual serial settings. Match the requested port/host before choosing channel_id; never assume the first connection is the current device.", {});
-    add("read_events", "Read exactly one connection, non-destructively. channel_id is required: obtain it from list_connections/get_status and verify protocol, port/host and state. Missing or invalid ids never fall back to global history or another connection. after=0 includes this connection's history; use get_status.latest_cursor for only new arrivals. Retain next_cursor separately per connection and reader; hex contains exact bytes. The response identifies its scope, channel_id, protocol and connection_state.",
-        {{"after", property("integer", 0)}, {"limit", property("integer", 200)},
-         {"channel_id", QJsonObject {{"type", "string"}, {"minLength", 1}, {"description", "Exact connection id from list_connections/get_status; not a port name or wildcard."}}},
-         {"wait_ms", property("integer", 0)}}, {"channel_id"});
-    add("read_waveform", "Read wave/1 samples per connection and peer. Accepts @wave name=value,... and @wave[stream] name=value,... lines. Optional stream selects one named stream; empty string selects unnamed lines; omit for all. Named samples include stream; available_streams lists names per peer. total_samples is the counter across all streams. Integer/decimal/scientific values are supported. CSV/JSON/logs are ignored; scripts use read_script_results.", {{"channel_id", property("string")}, {"limit", property("integer", 1000)}, {"stream", property("string")}}, {"channel_id"});
-    add("read_structured", "Read incremental JSON/XML extraction enabled in the GUI. Custom script results use read_script_results.", {{"channel_id", property("string")}, {"after", property("integer", 0)}, {"limit", property("integer", 100)}, {"cursors", property("object")}}, {"channel_id"});
-    add("read_script_results", "Read custom serial frame script results shown in the receive page. Records contain numeric value fields and event_seq linking the original bytes. Retain each source next_cursor independently of JSON/XML cursors. Read access needs no control permission.", {{"channel_id", property("string")}, {"after", property("integer", 0)}, {"limit", property("integer", 100)}, {"cursors", property("object")}}, {"channel_id"});
-    add("send_data", "Send bytes. Requires GUI permission. newline none/lf/cr/crlf, peer IP:port.",
+
+    add("read_usage_guide",
+        "Read the built-in Serial Workbench skill/usage guide. Call when first using this software. Topics: overview, frame_script (C-style binary parser), cli (background startup & native CLI), model3d (3D telemetry bindings), agents, openocd (flashing, debug server, RTT, script export). Read-only; never modifies files or settings.",
+        {{"topic", choice({"overview", "frame_script", "cli", "model3d", "agents", "openocd"}, "overview")}});
+
+    add("get_status",
+        "Get shared journal session, latest_cursor, exposed connections (with ids, protocol, state and actual serial settings), protocol_access switches and allow_ai_control permission. Pass include_ports=true to also enumerate serial ports without opening hardware (requires serial access). Match the requested port/host before choosing channel_id.",
+        {{"include_ports", property("boolean", false)}});
+
+    add("manage_connection",
+        "Open or close a shared workbench connection. Requires protocol access and GUI AI control permission. "
+        "action=open opens serial/tcp-client/tcp-server/udp/ssh using config (SSH: kind=ssh, ssh_host, optional ssh_user/ssh_port/ssh_identity); "
+        "action=close disconnects channel_id while retaining history.",
+        {{"action", choice({"open", "close"})}, {"config", property("object")}, {"channel_id", property("string")}},
+        {"action"}, false);
+
+    add("send_data",
+        "Send bytes over an open connection. Requires protocol access and GUI AI control permission. newline: none/lf/cr/crlf; peer: IP:port for server/UDP.",
         {{"channel_id", property("string")}, {"payload", property("string")}, {"hex_mode", property("boolean", false)},
-         {"encoding", property("string", "utf-8")}, {"newline", property("string", "none")}, {"peer", property("string", "")}}, {"channel_id", "payload"}, false);
-    add("open_connection", "Open serial/tcp-client/tcp-server/udp/ssh. SSH config fields: kind=ssh, ssh_host (alias from ~/.ssh/config or address), optional ssh_user, ssh_port, ssh_identity. Uses the system OpenSSH client and configured key or agent. Requires GUI permission; the matching receive page opens and activates in the GUI.", {{"config", property("object")}}, {"config"}, false);
-    add("close_connection", "Disconnect and retain history. Requires GUI permission.", {{"channel_id", property("string")}}, {"channel_id"}, false);
-    add("list_search_views", "List GUI receive/JSON/XML search views for exactly one channel. Returns ephemeral view_id values, saved search flags and display mode. Select an exact view before search_logs; no shell/grep needed.",
-        {{"channel_id", property("string")}}, {"channel_id"});
-    add("search_logs", "Search the GUI's retained display using its native filter. view_id comes from list_search_views. Optional filter updates the actual GUI search box and its case_sensitive, whole_word, regex, logical switches. Returns matching displayed lines/records, not raw journal events; paused and cleared views keep their GUI scope. Does not consume journal cursors or send device data. Offsets refer to this live display; retry from zero if snapshot changes.",
-        {{"channel_id", property("string")}, {"view_id", property("string")},
+         {"encoding", property("string", "utf-8")}, {"newline", property("string", "none")}, {"peer", property("string", "")}},
+        {"channel_id", "payload"}, false);
+
+    add("read_channel",
+        "Read data from exactly one connection non-destructively using independent per-reader cursors. channel_id is REQUIRED (never falls back to global history). "
+        "kind=events (default): raw rx/tx/status journal records (hex + text), supports after, limit (default 200) and wait_ms (0..10000 long-poll); "
+        "kind=waveform: wave/1 samples (@wave / @wave[stream]), supports limit (default 1000) and optional stream; "
+        "kind=structured: incremental JSON/XML records, supports after, limit (default 100), cursors; "
+        "kind=script_results: custom serial frame script records (value + event_seq), supports after, limit (default 100), cursors.",
+        {{"channel_id", QJsonObject {{"type", "string"}, {"minLength", 1}, {"description", "Exact connection id from get_status; not a port name or wildcard."}}},
+         {"kind", choice({"events", "waveform", "structured", "script_results"}, "events")},
+         {"after", property("integer", 0)}, {"limit", property("integer")},
+         {"wait_ms", property("integer", 0)}, {"stream", property("string")}, {"cursors", property("object")}},
+        {"channel_id"});
+
+    add("search_logs",
+        "List or search native GUI receive/JSON/XML views for one connection without consuming journal cursors. "
+        "action=list_views returns ephemeral view_id values, saved filter flags and display mode; "
+        "action=search (default) queries view_id using native filter (optional filter updates the live GUI search box: text, case_sensitive, whole_word, regex, logical &&/||). Restart offset=0 if snapshot changes.",
+        {{"action", choice({"list_views", "search"}, "search")},
+         {"channel_id", property("string")}, {"view_id", property("string")},
          {"filter", QJsonObject {{"type", "object"}, {"additionalProperties", false},
              {"properties", QJsonObject {{"text", property("string")}, {"case_sensitive", property("boolean")},
                  {"whole_word", property("boolean")}, {"regex", property("boolean")}, {"logical", property("boolean")}}}}},
          {"offset", property("integer", 0)}, {"limit", property("integer", 200)}, {"snapshot", property("string")}},
-        {"channel_id", "view_id"}, false);
+        {"channel_id"}, false);
     auto searchTool = result.last().toObject();
     searchTool["annotations"] = QJsonObject {{"readOnlyHint", false}, {"destructiveHint", false}, {"openWorldHint", false}};
     result.last() = searchTool;
-    add("get_frame_script", "Read the current serial parser code, saved GUI HEX sample_chunks, enabled state, error and revision. Use the returned revision for set_frame_script to avoid overwriting concurrent GUI changes.",
-        {{"channel_id", property("string")}}, {"channel_id"});
-    add("validate_frame_script", "Compile a C-style frame parser and optionally test HEX sample_chunks offline, preserving partial-frame state between chunks. Does not send bytes or change live parser state. Read read_usage_guide(topic=frame_script) first. Returns valid, error/line or decoded frames. Maximum 64 KiB source/input, 128 chunks and 1024 output frames.",
-        {{"code", property("string")}, {"sample_chunks", QJsonObject {{"type", "array"}, {"items", property("string")}, {"maxItems", 128}}}}, {"code"});
-    add("set_frame_script", "Save serial parser code and explicitly enable/disable it, synchronizing the GUI. Requires protocol access and GUI AI control permission, the current expected_revision, and no active file transfer or unsaved GUI editor changes. Validate code and sample chunks first. Include sample_chunks (up to 64 HEX chunks, 64 KiB total) to replace and persist GUI trial inputs alongside the code; omit to preserve inputs, [] clears them. Applies only to newly received bytes; does not send data.",
-        {{"channel_id", property("string")}, {"code", property("string")}, {"enabled", property("boolean")},
-         {"sample_chunks", QJsonObject {{"type", "array"}, {"items", property("string")}, {"maxItems", 64}}},
-         {"expected_revision", property("string")}}, {"channel_id", "code", "enabled", "expected_revision"}, false);
-    add("list_model_views", "List shared GUI 3D pages. Optional channel_id filters one connection; empty string selects unbound pages. Disabled protocols are excluded. View IDs are valid only while the page exists.",
-        {{"channel_id", property("string")}});
-    add("open_model_view", "Import a server-local STL/OBJ/PLY file into a new shared GUI 3D page (64 MiB maximum). Requires AI control. Optional channel_id binds an exact connection; omit to leave unbound. A visible workbench shows the new tab. In the background runtime it creates a tab without opening a window. Loading is asynchronous: poll get_model_state until loading=false and check load_error.",
-        {{"file_path", property("string")}, {"channel_id", property("string")}}, {"file_path"}, false);
-    add("get_model_state", "Read the actual 3D page settings, revision, load error, triangle count, bounds, model_matrix_rows (row-major), effective color, final position, telemetry frame sequences and mapping errors. Read-only; does not consume a log cursor. Retained pose may be stale: check errors, connection_state, paused and sequence values. Read topic=model3d for binding semantics.",
-        {{"view_id", property("string")}}, {"view_id"});
-    add("configure_model_view", "Update the shared GUI 3D page using expected_revision from get_model_state. Requires AI control. settings is a partial patch: mapping (position/angles/quaternion binding arrays, mode, order, intrinsic, radians, axes), feed wave/script, peer, stream, manual_position, scale, alignment, centered, color, follow_theme, paused, camera, antialiasing (0/2/4/8). Unknown/invalid settings reject the whole patch. Optional channel_id rebinds (empty string unbinds); optional file_path imports a replacement asynchronously; fit=true fits the camera. Read read_usage_guide(topic=model3d) first.",
-        {{"view_id", property("string")}, {"expected_revision", property("string")}, {"settings", property("object")},
-         {"channel_id", property("string")}, {"file_path", property("string")}, {"fit", property("boolean", false)}}, {"view_id", "expected_revision"}, false);
-    add("capture_model_view", "Render only the selected 3D viewport using its exact mesh, pose, camera and theme. Returns native MCP PNG image content plus matching structured state. Works in the background on a desktop OpenGL environment; reports an error if rendering is unavailable. max_size bounds the longest image dimension (256..1600, default 1024). Does not show windows or capture other applications. A vision-capable client can inspect the image; numerical analysis should use get_model_state.",
-        {{"view_id", property("string")}, {"max_size", property("integer", 1024)}}, {"view_id"});
-    add("export_model_configuration", "Export a versioned model configuration and Agent handoff guide. Includes bindings, model path, camera, antialiasing, convention and sanitized connection hint. Read-only; returns JSON without writing files or consuming telemetry.",
-        {{"view_id", property("string")}}, {"view_id"});
-    add("import_model_configuration", "Import the exact GUI model configuration format. Requires AI control and latest revision. Validates settings and local mesh before applying; never opens/rebinds a connection or sends data. Model paths belong to the server. Use get_model_state to verify completion.",
-        {{"view_id", property("string")}, {"expected_revision", property("string")}, {"configuration", property("object")}},
-        {"view_id", "expected_revision", "configuration"}, false);
+
+    add("frame_script",
+        "Manage custom C-style serial frame parsers. Read read_usage_guide(topic=frame_script) first. "
+        "action=get (read-only): read current code, saved HEX sample_chunks, enabled state, error and revision for channel_id; "
+        "action=validate (read-only): compile code and test up to 128 HEX sample_chunks offline without touching live state; "
+        "action=set (requires AI control + expected_revision): save code, enabled flag and optional sample_chunks (up to 64) synchronized with GUI.",
+        {{"action", choice({"get", "validate", "set"})},
+         {"channel_id", property("string")}, {"code", property("string")}, {"enabled", property("boolean")},
+         {"sample_chunks", QJsonObject {{"type", "array"}, {"items", property("string")}, {"maxItems", 128}}},
+         {"expected_revision", property("string")}},
+        {"action"}, false);
+
+    add("model_3d",
+        "Full lifecycle for shared GUI 3D telemetry views. Read read_usage_guide(topic=model3d) first. "
+        "Read-only actions (no AI control): list (optional channel_id filter), state (settings, revision, bounds, matrix, telemetry errors), capture (returns native MCP PNG image + state, max_size 256..1600), export (versioned JSON handoff). "
+        "Write actions (require AI control): open (load server-local STL/OBJ/PLY up to 64 MiB + optional channel_id), configure (patch settings/channel_id/file_path/fit with expected_revision), import (import GUI JSON configuration with expected_revision).",
+        {{"action", choice({"list", "open", "state", "configure", "capture", "export", "import"})},
+         {"view_id", property("string")}, {"channel_id", property("string")}, {"file_path", property("string")},
+         {"expected_revision", property("string")}, {"settings", property("object")}, {"configuration", property("object")},
+         {"fit", property("boolean", false)}, {"max_size", property("integer", 1024)}},
+        {"action"}, false);
+
+    for (const auto &tool : openOcdTools())
+    {
+        result.append(tool);
+    }
     return result;
 }
 }

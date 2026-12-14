@@ -231,6 +231,7 @@ public:
     QPushButton *updateButton = nullptr;
     QProgressBar *updateProgress = nullptr;
     UpdateService *updater = nullptr;
+    QTimer *startupUpdateTimer = nullptr;
     QPointer<UpdateDialog> updateDialog;
     QPointer<QDialog> openOcdDialog;
     QTimer timer;
@@ -273,6 +274,7 @@ public:
     void openSettings();
     QDialog *openQuickStart();
     void openOpenOcd();
+    void checkForUpdates();
     void installUpdate(const QString &path);
     void configureClient(int index, QLabel *result);
     void saveSettings();

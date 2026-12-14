@@ -1,5 +1,29 @@
 # 开发交接记录
 
+## 2026-12-14 — 精简 MCP 工具至 11 个、扩展 OpenOCD 全能力接管与跨平台脚本导出
+
+- 基于 `fix/update-first-open`（`589ab8b`）在工作树 `build/fix-fullscreen-close-worktree` 新建分支 `feat/mcp-streamline-openocd`。
+- **MCP 工具精简（35 → 11，零功能损失 + 100% 旧工具名兼容）**：
+  - `tools/list` 聚合为 11 个工具：`read_usage_guide`、`get_status`（新增 `include_ports` 枚举串口）、`manage_connection`（`open`/`close`）、`send_data`、`read_channel`（`events`/`waveform`/`structured`/`script_results`，保留 `wait_ms` 长轮询与必填 `channel_id`）、`search_logs`（`list_views`/`search`）、`frame_script`（`get`/`validate`/`set`）、`model_3d`（`list`/`open`/`state`/`configure`/`capture`/`export`/`import`，`capture` 保留原生 MCP PNG `image` 块）、`openocd_inspect`（`list_views`/`list_configs`/`state`/`preview`/`export_config`/`preview_scripts`）、`openocd_control`（`create`/`close`/`configure`/`import_config`/`start`/`cancel`/`export_scripts`）、`openocd_rtt`（`read`/`search`）。
+  - `McpServer::call()` 保留全部旧版细分工具名向后兼容路由，并保留独立游标、协议开关和 AI 控制权限门禁。
+- **OpenOCD 全能力扩展与 AI 完整接管**（参考 `E:\demo\openocd-flash-studio`）：
+  - `OpenOcdService` 扩展支持全部 13 种操作：`version`、`connect`、`flash`、`verify`、`erase`、`read`、`probe`、`reset`、`halt`、`resume`、持久 `server`（独立配置 `gdb_port` / `telnet_port` / `tcl_port`，`state.server_ready` 标记就绪）、`custom`（`custom_script` + `custom_commands`）与 `rtt`。
+  - 新增 `before_target` 前置 Tcl、`swim` 传输、`software` / `connect_under_reset` / `srst_nogate` 复位配置、`.axf` / `.mot` 固件格式，以及 `auto_reset_fallback`（普通连接失败自动切换 `connect_assert_srst` 单次重试）。
+  - 新增 `src/core/openocd_scripts.cpp` 实现 `previewScripts()` 与 `exportScripts()`，生成 7 文件跨平台脚本包（`flash.cfg`、`job.cfg`、`actions.tcl`、`<name>.ps1`、`<name>.cmd` [CRLF]、`<name>.sh` [LF]、`<name>.py`，`server` 输出至 `debug/`；外部引用固件不复制、支持运行时 CLI 覆盖与自动 `connect_assert_srst` 重试，新建目录原子落盘、重复导出安全覆写且保留无关文件）。
+  - `OpenOcdDialog` 新增操作类型切换（动态展示固件/地址范围/调试服务端口/自定义 Tcl 表单）、`before_target` 与自动复位下连接重试开关、右侧「脚本预览」页签与底部「导出脚本…」按钮；`SearchableCombo` 支持未展开下拉框时直接在输入框内实时搜索匹配（`Qt::ToolTip` 非抢焦高度自适应列表，支持 `↑`/`↓`/`Enter`/`Esc`/鼠标点击与一键清除，展开后亦可继续搜索），并修正 `QLineEdit QToolButton` 清除按钮垂直居中对齐；同步更新内置 `skills/serial-workbench/` 指南、中英文 README、`resources/releases/history.json` 及 `docs/releases/0.15.50.md`。
+- **验证**：
+  - Windows Release 构建通过（`SerialWorkbench`、`SerialWorkbenchCLI`、`SerialWorkbenchMCP` 及全部测试可执行文件）。
+  - Windows 实窗运行 7 组原生 Qt 测试全部通过：`mcp_protocol_tests` 15/15、`openocd_tests` 29/29（1 项真实 OpenOCD 跳过，含新操作、自动重试、脚本导出、GUI 与真实窗口浅色/深色/紧凑截图核查）、`openocd_rtt_tests` 12/12、`model3d_mcp_tests` 8/8（含 `model_3d(action=capture)` HTTP PNG 块）、`mcp_workflow_tests` 12/12、`agent_tests` 22/22、`dialog_resize_tests` 13/13。
+  - 隔离部署包通过 3 组 Python HTTP/STDIO 端到端集成测试：`smoke_cli.py`（5/5）、`smoke_openocd.py`（含 `openocd_inspect`/`openocd_control` 脚本预览与导出 + RTT 全流程）、`smoke_native.py`（4/4）。
+- **剩余项与风险**：本轮未接真实硬件探针/OpenOCD 二进制执行实机烧录，也未推送分支、合入主线、打包正式安装包或覆盖 `E:\SerialWorkbench`。
+
+## 2026-12-14 — 修复首次打开软件不提示更新、退出重开才提示的问题
+
+- 从 `origin/main`（`af41029`）在工作树 `build/fix-fullscreen-close-worktree` 新建分支 `fix/update-first-open`。
+- **根因 1（后台实例接管未重新检查）**：IDE/Agent 的 MCP 桥预先拉起的 `SerialWorkbench.exe --headless` 仅在后台启动 2 秒时检查一次更新，若早于新版本发布或早于网络就绪则需等待 6 小时；用户首次打开桌面程序走单实例 `show` 接管时未重新检查，只有退出该后台进程后再第二次打开才会触发新进程的启动检查。现新增 `Window::checkForUpdates()` 并在单实例 `show` 命令中立即调用（停掉未到期的启动定时器、保留已下载完成按钮文案）。
+- **根因 2（启动检查失败/超时无重试与缓存）**：更新请求增加 `Cache-Control: no-cache`、`AlwaysNetwork` 与不写缓存；当镜像和 GitHub 均失败时按 5、15、60 秒有界重试，检查成功或已是最新版本则保持 6 小时间隔；并改用显式 `checkAborted` 区分下载主动取消与 Qt `setTransferTimeout` 产生的 `OperationCanceledError`，确保镜像超时能正常回退 GitHub 并重试。同步更新中英文 README。
+- 验证：Windows Release 构建通过；`release_history_tests` 14 通过 / 1 可选跳过（覆盖启动失败自动重试恢复、镜像超时回退 GitHub 并重试、后台接管二次检查发现新版本、5/15/60s 有界退避及下载取消不触发回退），`native_tests` 更新相关 5/5 通过；隔离部署包 `build/fix-fullscreen-close-worktree/dist/test-update-pkg` 通过 `smoke_cli.py` 5/5 全量集成（含后台启动与 `show` 接管）。未执行真实发版、推送或替换用户已安装程序。
+
 ## 2026-12-13 — v0.15.49 已发布至 GitHub 与网站
 
 - PR #23 合入最大化/全屏光标与标题栏按钮修复及 Windows Job Object 后台脱离修复，发行提交为 `403ed40a289467554a556a74c7fa2fd79cfdec83`，GitHub 标签 `v0.15.49` 已发布为 latest。安装包（17,219,240 字节，SHA-256 `6acf9023b458d2296e0fdfaa9dc8a5dcc3db63d4ef1a445691935561251f34e4`）、单文件 EXE（15,924,258 字节，SHA-256 `a879a4baba6c9bd374c949d4a34a35c046ca72d5e274d09df92cba43487b1059`）、便携 ZIP（22,327,175 字节，SHA-256 `fc26e9b22403d18b8493357400d7a17b1bbadd7c1f10301797f684f48410fef0`）和 `SHA256SUMS.txt` 的远端大小与摘要均与本地一致。
