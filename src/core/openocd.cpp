@@ -45,7 +45,18 @@ QJsonObject defaults()
         {"rtt_startup", "attach"},
         {"rtt_host", "127.0.0.1"},
         {"rtt_port", 0},
-        {"rtt_gdb_port", 0}
+        {"rtt_gdb_port", 0},
+        {"action", "flash"},
+        {"before_target", QJsonArray {}},
+        {"auto_reset_fallback", false},
+        {"range_address", ""},
+        {"range_length", ""},
+        {"read_output", ""},
+        {"custom_commands", QJsonArray {}},
+        {"custom_script", ""},
+        {"gdb_port", 3333},
+        {"telnet_port", 4444},
+        {"tcl_port", 6666}
     };
 }
 
@@ -68,22 +79,24 @@ QJsonObject normalized(const QJsonObject &base, const QJsonObject &patch)
         result[it.key()] = *it;
     }
     checkChoice(result, "mode", {"board", "target"});
-    checkChoice(result, "transport", {"default", "swd", "jtag", "hla_swd", "hla_jtag", "dapdirect_swd", "dapdirect_jtag"});
-    checkChoice(result, "reset_config", {"board", "none", "srst_only", "connect_assert_srst"});
+    checkChoice(result, "transport", {"default", "swd", "jtag", "hla_swd", "hla_jtag", "dapdirect_swd", "dapdirect_jtag", "swim"});
+    checkChoice(result, "reset_config", {"board", "none", "software", "srst_only", "connect_under_reset", "connect_assert_srst", "srst_nogate"});
     checkChoice(result, "strategy", {"program", "esp"});
     checkChoice(result, "startup", {"default", "reset_init", "reset_halt", "halt"});
+    checkChoice(result, "action", {"flash", "verify", "erase", "read", "probe", "reset", "halt", "resume", "server", "custom"});
     checkChoice(result, "rtt_mode", {"managed", "external"});
     checkChoice(result, "rtt_startup", {"attach", "resume", "reset_run"});
-    const QMap<QString, QPair<int, int>> rttRanges {
+    const QMap<QString, QPair<int, int>> intRanges {
         {"rtt_channel", {0, 255}}, {"rtt_poll_ms", {1, 1000}},
-        {"rtt_port", {0, 65535}}, {"rtt_gdb_port", {0, 65535}}
+        {"rtt_port", {0, 65535}}, {"rtt_gdb_port", {0, 65535}},
+        {"gdb_port", {0, 65535}}, {"telnet_port", {0, 65535}}, {"tcl_port", {0, 65535}}
     };
-    for (auto it = rttRanges.begin(); it != rttRanges.end(); ++it)
+    for (auto it = intRanges.begin(); it != intRanges.end(); ++it)
     {
         const double value = result[it.key()].toDouble();
         if (!std::isfinite(value) || value != std::floor(value) || value < it->first || value > it->second)
         {
-            fail("RTT 参数范围不正确：" + it.key());
+            fail("OpenOCD 参数范围不正确：" + it.key());
         }
     }
     if (result["rtt_id"].toString().isEmpty() || result["rtt_id"].toString().toUtf8().size() > 15
@@ -99,6 +112,25 @@ QJsonObject normalized(const QJsonObject &base, const QJsonObject &patch)
         if (!std::isfinite(value) || value != std::floor(value) || value < minimum || value > maximum)
         {
             fail(QString("OpenOCD %1 范围 %2..%3").arg(key).arg(minimum).arg(maximum));
+        }
+    }
+    const auto beforeTarget = result["before_target"].toArray();
+    if (beforeTarget.size() > 32) { fail("before_target 最多支持 32 条前置指令"); }
+    for (const auto &line : beforeTarget)
+    {
+        if (!line.isString() || line.toString().size() > 512 || line.toString().contains(QChar::Null)
+            || line.toString().contains('\n') || line.toString().contains('\r'))
+        {
+            fail("before_target 每项必须为单行 Tcl 字符串（最多 512 字符）");
+        }
+    }
+    const auto customCommands = result["custom_commands"].toArray();
+    if (customCommands.size() > 64) { fail("custom_commands 最多支持 64 条指令"); }
+    for (const auto &line : customCommands)
+    {
+        if (!line.isString() || line.toString().size() > 4096 || line.toString().contains(QChar::Null))
+        {
+            fail("custom_commands 每项必须为有效字符串");
         }
     }
     const auto images = result["images"].toArray();
@@ -218,6 +250,25 @@ QString hexAddress(const QString &text)
     const auto number = trimmed.toULongLong(&ok, trimmed.startsWith("0x", Qt::CaseInsensitive) ? 16 : 10);
     if (!pattern.match(trimmed).hasMatch() || !ok) { fail("地址和范围应为 0x 开头的十六进制数或十进制数"); }
     return "0x" + QString::number(number, 16);
+}
+
+QString resetConfigCommand(const QString &wiring)
+{
+    if (wiring == "none") { return "reset_config none"; }
+    if (wiring == "software") { return "reset_config none separate"; }
+    if (wiring == "srst_only") { return "reset_config srst_only"; }
+    if (wiring == "connect_under_reset") { return "reset_config srst_only connect_assert_srst"; }
+    if (wiring == "connect_assert_srst" || wiring == "srst_nogate") { return "reset_config srst_only srst_nogate connect_assert_srst"; }
+    return {};
+}
+
+QString firmwareType(const QString &suffix)
+{
+    if (suffix == "bin") { return "bin"; }
+    if (suffix == "elf" || suffix == "axf") { return "elf"; }
+    if (suffix == "hex" || suffix == "ihex") { return "ihex"; }
+    if (suffix == "s19" || suffix == "srec" || suffix == "mot") { return "s19"; }
+    return {};
 }
 
 QStringList initializeCommands(const QString &startup, bool connectionOnly)
@@ -376,7 +427,14 @@ QJsonObject OpenOcdService::catalog(const QString &executable, const QString &sc
 
 QJsonObject OpenOcdService::preview(const QString &requested) const
 {
-    if (!QStringList {"version", "connect", "flash", "rtt"}.contains(requested)) { fail("OpenOCD operation 应为 version、connect、flash 或 rtt"); }
+    static const QStringList SupportedOperations {
+        "version", "connect", "flash", "verify", "erase", "read",
+        "probe", "reset", "halt", "resume", "server", "custom", "rtt"
+    };
+    if (!SupportedOperations.contains(requested))
+    {
+        fail("OpenOCD operation 无效，支持：" + SupportedOperations.join("、"));
+    }
     if (requested == "rtt" && config["rtt_mode"] == "external")
     {
         if (config["rtt_host"].toString().trimmed().isEmpty() || config["rtt_port"].toInt() == 0)
@@ -388,8 +446,9 @@ QJsonObject OpenOcdService::preview(const QString &requested) const
             {"script", "只连接已有 RTT TCP 服务，不启动 OpenOCD、不发送数据、不复位目标。"}};
     }
     const auto program = executablePath(config["executable"].toString());
+    const bool writesFlash = requested == "flash" || requested == "erase" || requested == "custom";
     QJsonObject result {{"view_id", viewId}, {"executable", program}, {"operation", requested}, {"revision", configRevision},
-        {"writes_flash", requested == "flash"}, {"touches_hardware", requested != "version"}};
+        {"writes_flash", writesFlash}, {"touches_hardware", requested != "version"}};
     if (requested == "version")
     {
         result["arguments"] = QJsonArray {"--version"};
@@ -398,18 +457,46 @@ QJsonObject OpenOcdService::preview(const QString &requested) const
     }
     const auto root = scriptsPath(program, config["scripts_dir"].toString());
     const bool rtt = requested == "rtt";
-    const int gdbPort = rtt ? config["rtt_gdb_port"].toInt() : 0;
-    QStringList setup {"bindto 127.0.0.1", "gdb_port " + (gdbPort ? QString::number(gdbPort) : "disabled"),
-        "tcl_port disabled", "telnet_port disabled"};
+    const bool server = requested == "server";
+    const bool persistent = rtt || server;
+    const int gdbPort = rtt ? config["rtt_gdb_port"].toInt() : server ? config["gdb_port"].toInt() : 0;
+    const int telnetPort = server ? config["telnet_port"].toInt() : 0;
+    const int tclPort = server ? config["tcl_port"].toInt() : 0;
+    if (server)
+    {
+        if ((gdbPort && gdbPort == telnetPort) || (gdbPort && gdbPort == tclPort) || (telnetPort && telnetPort == tclPort))
+        {
+            fail("调试服务的 GDB、Telnet 与 Tcl 端口不能重复");
+        }
+    }
+    QStringList setup {
+        "bindto 127.0.0.1",
+        "gdb_port " + (gdbPort ? QString::number(gdbPort) : "disabled"),
+        "tcl_port " + (tclPort ? QString::number(tclPort) : "disabled"),
+        "telnet_port " + (telnetPort ? QString::number(telnetPort) : "disabled")
+    };
     const auto source = [&](const QString &kind)
     {
         return "source " + tclWord(configPath(root, config[kind].toString(), kind));
     };
-    if (config["mode"] == "board") { setup.append(source("board")); }
+    const auto appendBeforeTarget = [&]()
+    {
+        for (const auto &value : config["before_target"].toArray())
+        {
+            const auto line = value.toString().trimmed();
+            if (!line.isEmpty()) { setup.append(line); }
+        }
+    };
+    if (config["mode"] == "board")
+    {
+        appendBeforeTarget();
+        setup.append(source("board"));
+    }
     else
     {
         setup.append(source("interface"));
         if (config["transport"] != "default") { setup.append("transport select " + config["transport"].toString()); }
+        appendBeforeTarget();
         setup.append(source("target"));
     }
     if (config["speed_khz"].toInt() > 0) { setup.append("adapter speed " + QString::number(config["speed_khz"].toInt())); }
@@ -417,14 +504,25 @@ QJsonObject OpenOcdService::preview(const QString &requested) const
     {
         setup.append("adapter serial " + tclWord(config["adapter_serial"].toString().trimmed()));
     }
-    const auto wiring = config["reset_config"].toString();
-    if (wiring != "board")
+    const auto wiringCommand = resetConfigCommand(config["reset_config"].toString());
+    if (!wiringCommand.isEmpty())
     {
-        setup.append("reset_config " + (wiring == "connect_assert_srst" ? "srst_only srst_nogate connect_assert_srst" : wiring));
+        setup.append(wiringCommand);
     }
     QStringList commands;
     QJsonArray stagedImages;
     const auto startup = config["startup"].toString();
+    const auto validateRange = [&](QString &addressOut, QString &lengthOut)
+    {
+        addressOut = hexAddress(config["range_address"].toString());
+        lengthOut = hexAddress(config["range_length"].toString());
+        const auto length = lengthOut.mid(2).toULongLong(nullptr, 16);
+        const auto first = addressOut.mid(2).toULongLong(nullptr, 16);
+        if (length == 0 || first > std::numeric_limits<quint64>::max() - length)
+        {
+            fail("地址范围长度必须大于 0，且不能超出 64 位地址空间");
+        }
+    };
     if (rtt)
     {
         const auto address = hexAddress(config["rtt_address"].toString());
@@ -455,15 +553,108 @@ QJsonObject OpenOcdService::preview(const QString &requested) const
         result["gdb_port"] = gdbPort;
     }
     else if (requested == "connect") { commands = initializeCommands(startup, true); }
+    else if (requested == "probe")
+    {
+        commands = {"init", "targets", "flash banks"};
+    }
+    else if (requested == "reset")
+    {
+        commands = {"init", "catch {poll off}", "reset run"};
+    }
+    else if (requested == "halt")
+    {
+        commands = {"init", "halt"};
+    }
+    else if (requested == "resume")
+    {
+        commands = {"init", "catch {poll off}", "resume"};
+    }
+    else if (requested == "server")
+    {
+        commands = {"init", "catch {reset halt}"};
+        result["persistent"] = true;
+        result["gdb_port"] = gdbPort;
+        result["telnet_port"] = telnetPort;
+        result["tcl_port"] = tclPort;
+    }
+    else if (requested == "erase")
+    {
+        QString address;
+        QString length;
+        validateRange(address, length);
+        commands = {"init", "reset init", "flash erase_address " + address + " " + length};
+    }
+    else if (requested == "read")
+    {
+        QString address;
+        QString length;
+        validateRange(address, length);
+        const auto outputText = config["read_output"].toString().trimmed();
+        if (outputText.isEmpty()) { fail("回读内存/Flash 需要指定输出文件路径 read_output"); }
+        const QFileInfo outputInfo(outputText);
+        if (!QFileInfo(outputInfo.absolutePath()).isDir()) { fail("回读输出文件的父目录不存在：" + outputInfo.absolutePath()); }
+        if (outputInfo.exists()) { fail("为防止误覆盖，回读输出文件必须是不存在的新路径：" + outputInfo.absoluteFilePath()); }
+        const auto parentPath = nativeToolPath(QDir::fromNativeSeparators(outputInfo.absolutePath()));
+        const auto outputPath = QDir::cleanPath(parentPath + "/" + outputInfo.fileName());
+        commands = {"init", "halt", "dump_image " + tclWord(outputPath) + " " + address + " " + length};
+    }
+    else if (requested == "custom")
+    {
+        const auto scriptPath = config["custom_script"].toString().trimmed();
+        if (!scriptPath.isEmpty())
+        {
+            const QFileInfo info(scriptPath);
+            if (!info.isFile() || !info.isReadable()) { fail("自定义 Tcl 脚本不存在或不可读：" + scriptPath); }
+            commands.append("source " + tclWord(nativeToolPath(QDir::fromNativeSeparators(info.absoluteFilePath()))));
+        }
+        for (const auto &value : config["custom_commands"].toArray())
+        {
+            const auto line = value.toString().trimmed();
+            if (!line.isEmpty()) { commands.append(line); }
+        }
+        if (commands.isEmpty()) { fail("自定义操作需要提供 custom_commands 或 custom_script"); }
+    }
+    else if (requested == "verify")
+    {
+        const auto images = config["images"].toArray();
+        if (images.isEmpty()) { fail("校验需要至少添加一个固件文件"); }
+        if (images.size() != 1) { fail("校验一次使用一个 ELF / AXF / HEX / S19 / BIN 固件"); }
+        const auto image = images.first().toObject();
+        const QFileInfo file(image["path"].toString());
+        if (image["path"].toString().isEmpty() || !file.isFile() || file.size() <= 0)
+        {
+            fail("固件文件不存在或为空：" + image["path"].toString());
+        }
+        const auto suffix = file.suffix().toLower();
+        const auto type = firmwareType(suffix);
+        if (type.isEmpty()) { fail("固件支持 ELF / AXF、HEX、S19 / SREC / MOT 和 BIN"); }
+        const bool binary = type == "bin";
+        const auto addressText = image["address"].toString().trimmed();
+        if (binary && addressText.isEmpty()) { fail("BIN 文件必须明确填写校验地址，不会猜测芯片地址"); }
+        if (!binary && !addressText.isEmpty()) { fail("ELF / AXF / HEX / S19 使用文件内地址，请将地址栏留空"); }
+        const auto address = binary ? hexAddress(addressText) : QString();
+        auto imagePath = QDir::fromNativeSeparators(file.absoluteFilePath());
+#ifdef Q_OS_WIN
+        if (hasNonAscii(imagePath))
+        {
+            const auto staged = QString("firmware-0.%1").arg(suffix);
+            stagedImages.append(QJsonObject {{"source", imagePath}, {"path", staged}});
+            imagePath = staged;
+        }
+#endif
+        commands = {"init", "reset halt",
+            "verify_image " + tclWord(imagePath) + " " + (binary ? address : "0") + " " + type};
+    }
     else
     {
         const auto images = config["images"].toArray();
         const bool esp = config["strategy"] == "esp";
         if (images.isEmpty()) { fail("请添加要烧录的固件"); }
-        if (!esp && images.size() != 1) { fail("通用烧录一次使用一个 ELF / HEX / S19 / BIN；多个 BIN 分段请使用 Espressif 流程"); }
+        if (!esp && images.size() != 1) { fail("通用烧录一次使用一个 ELF / AXF / HEX / S19 / BIN；多个 BIN 分段请使用 Espressif 流程"); }
         if (esp && startup != "default") { fail("Espressif 流程由 program_esp 处理初始化，请选择推荐流程"); }
         if (esp && config["mode"] == "target"
-            && (config["transport"] == "swd" || config["transport"] == "hla_swd" || config["transport"] == "dapdirect_swd"))
+            && (config["transport"] == "swd" || config["transport"] == "hla_swd" || config["transport"] == "dapdirect_swd"
+                || config["transport"] == "swim"))
         {
             fail("Espressif 流程使用 JTAG，请选择配置默认或 JTAG");
         }
@@ -481,15 +672,16 @@ QJsonObject OpenOcdService::preview(const QString &requested) const
                 fail("固件文件不存在或为空：" + image["path"].toString());
             }
             const auto suffix = file.suffix().toLower();
-            if (!QStringList {"elf", "hex", "ihex", "s19", "srec", "bin"}.contains(suffix))
+            const auto type = firmwareType(suffix);
+            if (type.isEmpty())
             {
-                fail("固件支持 ELF、HEX、S19 / SREC 和 BIN");
+                fail("固件支持 ELF / AXF、HEX、S19 / SREC / MOT 和 BIN");
             }
-            if (esp && suffix != "bin") { fail("Espressif program_esp 需要 BIN 文件"); }
-            const bool binary = suffix == "bin";
+            if (esp && type != "bin") { fail("Espressif program_esp 需要 BIN 文件"); }
+            const bool binary = type == "bin";
             const auto addressText = image["address"].toString().trimmed();
             if (binary && addressText.isEmpty()) { fail("BIN 文件必须明确填写烧录地址，不会猜测芯片地址"); }
-            if (!binary && !addressText.isEmpty()) { fail("ELF / HEX / S19 使用文件内地址，请将地址栏留空"); }
+            if (!binary && !addressText.isEmpty()) { fail("ELF / AXF / HEX / S19 使用文件内地址，请将地址栏留空"); }
             const auto address = binary ? hexAddress(addressText) : QString();
             auto imagePath = QDir::fromNativeSeparators(file.absoluteFilePath());
 #ifdef Q_OS_WIN
@@ -515,7 +707,6 @@ QJsonObject OpenOcdService::preview(const QString &requested) const
             }
             else
             {
-                const auto type = binary ? "bin" : suffix == "elf" ? "elf" : suffix == "hex" || suffix == "ihex" ? "ihex" : "s19";
                 const auto imageArgs = path + " " + (binary ? address : "0") + " " + type;
                 commands.append("flash write_image erase " + imageArgs);
                 if (verify) { commands.append("verify_image " + imageArgs); }
@@ -527,7 +718,7 @@ QJsonObject OpenOcdService::preview(const QString &requested) const
     // after every requested operation plus a zero exit code counts as success.
     const auto script = "if {[catch {\n    " + (setup + commands).join("\n    ")
         + "\n} sw_error]} {\n    echo $sw_error\n    shutdown error\n}\n"
-        + "echo SW_OPENOCD_COMPLETE\n" + (rtt ? QString() : QString("shutdown\n"));
+        + "echo SW_OPENOCD_COMPLETE\n" + (persistent ? QString() : QString("shutdown\n"));
     result["scripts_dir"] = root;
     result["arguments"] = QJsonArray {"-s", nativeToolPath(root), "-f", "<generated-job.cfg>"};
     result["staged_images"] = stagedImages;
@@ -564,6 +755,7 @@ void OpenOcdService::readOutput()
         {
             completedMarker = true;
             if (operation == "rtt" && rttStatus == "starting") { connectRtt(); }
+            if (operation == "server") { deadline.stop(); }
         }
         markerPending.remove(0, newline + 1);
     }
@@ -584,7 +776,9 @@ QJsonObject OpenOcdService::state(qint64 after, int limit) const
         if (page.size() >= limit) { break; }
     }
     return {{"view_id", viewId}, {"title", title}, {"configuration", config}, {"revision", configRevision}, {"job_id", jobId},
-        {"status", status}, {"running", running}, {"operation", operation}, {"error", error}, {"rtt", readRtt(rttSequence, 1)},
+        {"status", status}, {"running", running}, {"operation", operation}, {"error", error},
+        {"server_ready", operation == "server" && running && completedMarker},
+        {"rtt", readRtt(rttSequence, 1)},
         {"exit_code", exitCode < 0 ? QJsonValue() : QJsonValue(exitCode)},
         {"elapsed_ms", running ? elapsed.elapsed() : durationMs}, {"records", page},
         {"next_cursor", cursor}, {"latest_cursor", sequence},
@@ -633,12 +827,17 @@ void OpenOcdService::start(const QString &requested, qint64 expectedRevision)
             }
         }
         QFile script(workspace->filePath("job.cfg"));
-        const auto bytes = plan["script"].toString().replace("echo SW_OPENOCD_COMPLETE\n", "echo " + marker + "\n")
-            .replace("@RTT_PORT@", QString::number(port)).toUtf8();
+        activeScript = plan["script"].toString().replace("echo SW_OPENOCD_COMPLETE\n", "echo " + marker + "\n")
+            .replace("@RTT_PORT@", QString::number(port));
+        const auto bytes = activeScript.toUtf8();
         if (!script.open(QIODevice::WriteOnly) || script.write(bytes) != bytes.size()) { fail("无法写入 OpenOCD 任务配置"); }
         script.close();
         // Relative ASCII name also works when the Windows temp parent is Unicode.
         arguments[arguments.size() - 1] = "job.cfg";
+    }
+    else
+    {
+        activeScript.clear();
     }
     jobId = nextJobId;
     operation = requested;
@@ -650,6 +849,7 @@ void OpenOcdService::start(const QString &requested, qint64 expectedRevision)
     logBytes = 0;
     // Sequence stays monotonic across jobs. Readers may retain independent cursors.
     completedMarker = false;
+    autoResetRetried = false;
     markerPending.clear();
     decoder.resetState();
     elapsed.start();
@@ -678,6 +878,46 @@ void OpenOcdService::finish(int code, QProcess::ExitStatus exitStatus)
     if (markerPending.trimmed() == marker) { completedMarker = true; }
     deadline.stop();
     killTimer.stop();
+    const bool persistent = operation == "rtt" || operation == "server";
+    const bool canAutoResetRetry = status == "running" && operation != "version"
+        && !(operation == "rtt" && config["rtt_mode"] == "external")
+        && !completedMarker && !autoResetRetried
+        && (exitStatus != QProcess::NormalExit || code != 0)
+        && config["auto_reset_fallback"].toBool() && config["reset_config"] == "board"
+        && workspace && workspace->isValid() && !activeScript.isEmpty();
+    if (canAutoResetRetry)
+    {
+        autoResetRetried = true;
+        auto retryScript = activeScript;
+        const auto injectAt = retryScript.indexOf("\n    init\n");
+        if (injectAt >= 0)
+        {
+            retryScript.insert(injectAt, "\n    reset_config srst_only connect_assert_srst");
+        }
+        else
+        {
+            const auto sourcePos = retryScript.lastIndexOf("\n    source ");
+            if (sourcePos >= 0)
+            {
+                const auto lineEnd = retryScript.indexOf('\n', sourcePos + 1);
+                if (lineEnd >= 0) { retryScript.insert(lineEnd, "\n    reset_config srst_only connect_assert_srst"); }
+            }
+        }
+        QFile script(workspace->filePath("job.cfg"));
+        const auto bytes = retryScript.toUtf8();
+        if (script.open(QIODevice::WriteOnly | QIODevice::Truncate) && script.write(bytes) == bytes.size())
+        {
+            script.close();
+            appendLog("\n[OpenOCD] 普通连接失败，自动切换为复位下连接 (connect_assert_srst) 重试...\n");
+            completedMarker = false;
+            markerPending.clear();
+            decoder.resetState();
+            deadline.start(config["timeout_ms"].toInt());
+            process.start(QIODevice::ReadOnly);
+            emit stateChanged();
+            return;
+        }
+    }
     if (operation == "rtt") { closeRtt(); }
     durationMs = elapsed.elapsed();
     running = false;
@@ -685,13 +925,15 @@ void OpenOcdService::finish(int code, QProcess::ExitStatus exitStatus)
     if (status == "cancelling")
     {
         status = "cancelled";
-        error = operation == "rtt" ? "RTT 查看已停止" : "任务已取消；目标可能已被暂停或部分写入，请核对设备后重新操作";
+        error = operation == "rtt" ? "RTT 查看已停止"
+            : operation == "server" ? "OpenOCD 调试服务已停止"
+            : "任务已取消；目标可能已被暂停或部分写入，请核对设备后重新操作";
     }
     else if (status == "timed_out")
     {
         if (error.isEmpty()) { error = "OpenOCD 运行超时，已结束本次进程；请检查日志和设备状态"; }
     }
-    else if (operation == "rtt" || exitStatus != QProcess::NormalExit || code != 0 || (operation != "version" && !completedMarker))
+    else if (persistent || exitStatus != QProcess::NormalExit || code != 0 || (operation != "version" && !completedMarker))
     {
         status = "failed";
         if (error.isEmpty())
@@ -701,10 +943,16 @@ void OpenOcdService::finish(int code, QProcess::ExitStatus exitStatus)
                 error = completedMarker ? "OpenOCD 已退出，RTT 会话结束。请查看连接日志。"
                     : "OpenOCD 未能启动 RTT。请在连接日志中检查探针、控制块与端口。";
             }
+            else if (operation == "server")
+            {
+                error = completedMarker ? "OpenOCD 调试服务已意外退出，请查看日志。"
+                    : "OpenOCD 调试服务启动失败，请检查探针、目标配置与端口。";
+            }
             else { error = code == 0 ? "OpenOCD 未完成全部步骤，请查看日志" : "OpenOCD 执行失败，请查看日志和退出码"; }
         }
     }
     else { status = "succeeded"; }
+    activeScript.clear();
     workspace.reset();
     emit stateChanged();
 }

@@ -1,15 +1,15 @@
 # 3D 模型与 MCP
 
-先 `list_connections` 确认设备，`list_model_views` 查看已打开的 3D 页面。不要把其他串口或其他命名流的同名字段当成本设备姿态。文件路径属于运行工作台的电脑，不是远程 AI 的文件系统。
+先 `get_status` 确认设备，`model_3d(action="list")` 查看已打开的 3D 页面。不要把其他串口或其他命名流的同名字段当成本设备姿态。文件路径属于运行工作台的电脑，不是远程 AI 的文件系统。
 
 ## 导入、配置、验证
 
-1. `open_model_view(file_path="C:/models/part.stl", channel_id="实际连接ID")` 创建 GUI 共享页面。支持 STL、OBJ、PLY，最大 64 MiB / 50 万三角面；省略 channel_id 创建未绑定页面。
-2. 保存返回的 `view_id`，调用 `get_model_state(view_id)`，等待 `loading=false`，并检查 `load_error`。接口返回成功只表示开始读取文件，不代表导入完成。失败时保留旧模型，`using_example_mesh=true` 表示仍是内置示例。
-3. 用最新 `revision` 作为 `expected_revision` 调用 `configure_model_view`。`settings` 是局部补丁；省略字段保留原值，对象逐层合并，数组整体替换。无效参数整体拒绝。GUI 改动、相机改动或模型加载完成使 revision 改变；冲突后重新读取，不能重用旧 revision。
-4. 配置后读取 `get_model_state`。检查 `model.position`、`model.model_matrix_rows`、`telemetry.errors`、`position_sequence` 和 `rotation_sequence`，再用 `capture_model_view(view_id, max_size=1024)` 查看渲染结果。截图是 MCP PNG image 内容；纯文本客户端应使用数值状态，不能声称看过图片。
+1. `model_3d(action="open", file_path="C:/models/part.stl", channel_id="实际连接ID")` 创建 GUI 共享页面。支持 STL、OBJ、PLY，最大 64 MiB / 50 万三角面；省略 channel_id 创建未绑定页面。
+2. 保存返回的 `view_id`，调用 `model_3d(action="state", view_id=...)`，等待 `loading=false`，并检查 `load_error`。接口返回成功只表示开始读取文件，不代表导入完成。失败时保留旧模型，`using_example_mesh=true` 表示仍是内置示例。
+3. 用最新 `revision` 作为 `expected_revision` 调用 `model_3d(action="configure", ...)`。`settings` 是局部补丁；省略字段保留原值，对象逐层合并，数组整体替换。无效参数整体拒绝。GUI 改动、相机改动或模型加载完成使 revision 改变；冲突后重新读取，不能重用旧 revision。
+4. 配置后读取 `model_3d(action="state", view_id=...)`。检查 `model.position`、`model.model_matrix_rows`、`telemetry.errors`、`position_sequence` 和 `rotation_sequence`，再用 `model_3d(action="capture", view_id=..., max_size=1024)` 查看渲染结果。截图是 MCP PNG image 内容；纯文本客户端应使用数值状态，不能声称看过图片。
 
-导入和修改需要工作台的 AI 控制权限；列表、状态和截图只读。关闭某协议的 AI 访问后，相应绑定页面不能读取或修改。所有接口沿用 GUI 页面，不创建第二条串口连接，不消费任何读取游标。
+导入和修改需要工作台的 AI 控制权限；列表、状态、导出和截图只读。关闭某协议的 AI 访问后，相应绑定页面不能读取或修改。所有接口沿用 GUI 页面，不创建第二条串口连接，不消费任何读取游标。（旧版 `list_model_views` / `open_model_view` 等工具名仍兼容。）
 
 后台运行时也可导入、配置、读状态及截图。截图使用与 GUI 相同的渲染器、模型、相机、配色和姿态，在不可见视口绘制，不弹出窗口；需要桌面 OpenGL 环境，无法渲染时明确报错，不返回假截图。GUI 打开后可看到相同页面。view_id 只在页面生命周期内有效，重启后重新列举。
 
@@ -71,10 +71,10 @@
 
 GUI“导出配置 / 导入配置”与 MCP 使用同一个版本化 JSON 格式，不需要重装软件。
 
-1. `export_model_configuration(view_id)` 只读返回 `{format:"serial-workbench.model3d", version:1, settings, connection_hint, guide}`。客户端可将返回对象保存为 UTF-8 JSON；工具本身不写任意服务器文件。
+1. `model_3d(action="export", view_id=...)` 只读返回 `{format:"serial-workbench.model3d", version:1, settings, connection_hint, guide}`。客户端可将返回对象保存为 UTF-8 JSON；工具本身不写任意服务器文件。
 2. 新会话先读取该 JSON 的 `guide` 与 `settings`：字段名是设备报文等号左侧的名字，绑定数组按位置 XYZ、欧拉角 XYZ（通常 roll/pitch/yaw）或四元数 WXYZ 排列，报文字段的先后顺序不决定欧拉角组合约定。`guide.example_wave` 是格式示例，不是传感器测量记录。
-3. `import_model_configuration(view_id, expected_revision, configuration=完整JSON对象)` 应用配置，需要 AI 控制、对应协议开放及刚读取的 revision。模型文件仍在工作台所在机器，导出不包含网格；路径缺失或文件无效时修正 settings.file 后重试。空 file 保留当前网格。
-4. 导入不连接硬件、不发送数据、不按旧 ID 自动换连接。使用 `list_connections` 选择实际来源，再通过 `configure_model_view(channel_id=...)` 绑定；核对来源、流名、帧序号和错误，不能把导入成功当成设备数据验证成功。connection_hint 仅包含名称、协议、波特率，排除密码和私钥。
+3. `model_3d(action="import", view_id=..., expected_revision=..., configuration=完整JSON对象)` 应用配置，需要 AI 控制、对应协议开放及刚读取的 revision。模型文件仍在工作台所在机器，导出不包含网格；路径缺失或文件无效时修正 settings.file 后重试。空 file 保留当前网格。
+4. 导入不连接硬件、不发送数据、不按旧 ID 自动换连接。使用 `get_status` 选择实际来源，再通过 `model_3d(action="configure", view_id=..., channel_id=...)` 绑定；核对来源、流名、帧序号和错误，不能把导入成功当成设备数据验证成功。connection_hint 仅包含名称、协议、波特率，排除密码和私钥。
 
 视角页的方位、仰角、距离、观察中心会随鼠标旋转/平移/缩放实时同步；这些是相机参数，不是模型姿态。`configure_model_view(settings={antialiasing:0|2|4|8})` 动态选择 MSAA。`model.antialiasing_requested` / `model.antialiasing_effective` 分别报告请求/实际值，显卡可能降级。捕获图片沿用该质量；初次渲染前 effective 可为 0。
 

@@ -115,16 +115,26 @@ private slots:
         bad[7] = 0;
         QCOMPARE(runtime.feed(bad + frame).size(), 1);
         QVERIFY_EXCEPTION_THROWN(mcp.call("read_usage_guide", {{"topic", "unknown"}}), std::runtime_error);
-        for (const auto &tool : mcp.tools())
+        const auto toolList = mcp.tools();
+        QCOMPARE(toolList.size(), 11);
+        QSet<QString> names;
+        for (const auto &tool : toolList)
         {
             const auto value = tool.toObject();
-            QVERIFY(value["name"] != "read_all_events");
-            QVERIFY(value["name"] != "close_openocd_view");
-            if (value["name"] == "read_events")
+            const auto toolName = value["name"].toString();
+            names.insert(toolName);
+            QVERIFY(toolName != "read_all_events");
+            if (toolName == "read_channel")
             {
                 QVERIFY(value["inputSchema"].toObject()["required"].toArray().contains("channel_id"));
             }
         }
+        const QSet<QString> expected {
+            "read_usage_guide", "get_status", "manage_connection", "send_data",
+            "read_channel", "search_logs", "frame_script", "model_3d",
+            "openocd_inspect", "openocd_control", "openocd_rtt"
+        };
+        QCOMPARE(names, expected);
         // Guides remain readable with every transport closed to AI and no write permission.
         for (const auto &kind : {"serial", "tcp", "udp", "ssh"}) { mcp.setProtocolEnabled(kind, false); }
         QCOMPARE(mcp.call("read_usage_guide", {}).toObject(), guide);
@@ -387,6 +397,68 @@ private slots:
         QVERIFY(rejected.wait(1000));
         QVERIFY(QJsonDocument::fromJson(immediate->readAll()).object()["result"].toObject()["isError"].toBool());
         immediate->deleteLater();
+    }
+
+    void streamlinedToolsDispatchAndLongPoll()
+    {
+        sw::Engine engine;
+        sw::McpServer mcp(&engine);
+        QVERIFY(mcp.start(0));
+        mcp.sessions["streamlined"] = "test";
+        engine.allowControl = true;
+
+        const auto statusWithPorts = mcp.call("get_status", {{"include_ports", true}}).toObject();
+        QVERIFY(statusWithPorts["serial_ports"].isArray());
+        mcp.setProtocolEnabled("serial", false);
+        QVERIFY_EXCEPTION_THROWN(mcp.call("get_status", {{"include_ports", true}}), std::runtime_error);
+        mcp.setProtocolEnabled("serial", true);
+
+        const auto opened = mcp.call("manage_connection", {{"action", "open"},
+            {"config", QJsonObject {{"kind", "serial"}, {"port", "loop://"}, {"baudrate", 115200}}}}).toObject();
+        const auto cid = opened["id"].toString();
+        QVERIFY(!cid.isEmpty());
+
+        auto channel = engine.get(cid);
+        channel->configureParser("auto");
+        const auto start = engine.journal.sequence;
+
+        // Verify read_channel long-poll over HTTP
+        QNetworkAccessManager network;
+        QNetworkRequest http(QUrl(mcp.url()));
+        http.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
+        http.setRawHeader("Mcp-Session-Id", "streamlined");
+        const QJsonObject rpc {{"jsonrpc", "2.0"}, {"id", 7}, {"method", "tools/call"},
+            {"params", QJsonObject {{"name", "read_channel"},
+                {"arguments", QJsonObject {{"channel_id", cid}, {"kind", "events"}, {"after", start}, {"wait_ms", 3000}}}}}};
+        auto reply = network.post(http, QJsonDocument(rpc).toJson(QJsonDocument::Compact));
+        QSignalSpy finished(reply, &QNetworkReply::finished);
+        QTest::qWait(80);
+        QVERIFY(!reply->isFinished());
+        mcp.call("send_data", {{"channel_id", cid}, {"payload", "@wave temp=24.5\n{\"ok\":1}\n"}});
+        QVERIFY(finished.wait(1500));
+        const auto polled = QJsonDocument::fromJson(reply->readAll()).object()["result"].toObject()["structuredContent"].toObject();
+        QVERIFY(!polled["events"].toArray().isEmpty());
+        reply->deleteLater();
+
+        QTest::qWait(80);
+        const auto wave = mcp.call("read_channel", {{"channel_id", cid}, {"kind", "waveform"}}).toObject();
+        QCOMPARE(wave["protocol"].toString(), QString("wave/1"));
+        const auto structured = mcp.call("read_channel", {{"channel_id", cid}, {"kind", "structured"}}).toObject();
+        QVERIFY(structured["sources"].toObject().contains("default"));
+
+        // frame_script consolidated actions
+        const auto got = mcp.call("frame_script", {{"action", "get"}, {"channel_id", cid}}).toObject();
+        const auto code = QStringLiteral("void main(const uint8_t data[], int length) { buffer_append(data, length); if (buffer_size() >= 2) { emit(\"v\", read_u16_le(buffer, 0)); buffer_drop(2); } }");
+        const auto valid = mcp.call("frame_script", {{"action", "validate"}, {"code", code}, {"sample_chunks", QJsonArray {"0100"}}}).toObject();
+        QVERIFY(valid["valid"].toBool());
+        const auto applied = mcp.call("frame_script", {{"action", "set"}, {"channel_id", cid},
+            {"code", code}, {"enabled", true}, {"expected_revision", got["revision"]}}).toObject();
+        QVERIFY(applied["enabled"].toBool());
+        QVERIFY(mcp.call("read_channel", {{"channel_id", cid}, {"kind", "script_results"}}).isObject());
+
+        // manage_connection close
+        const auto closed = mcp.call("manage_connection", {{"action", "close"}, {"channel_id", cid}}).toObject();
+        QCOMPARE(closed["state"].toString(), QString("closed"));
     }
 };
 

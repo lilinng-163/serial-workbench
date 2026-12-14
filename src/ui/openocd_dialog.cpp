@@ -26,7 +26,7 @@ QFormLayout *form(QWidget *parent)
     return layout;
 }
 
-QWidget *fileField(QLineEdit *edit, QWidget *parent, bool directory, const QString &title)
+QWidget *fileField(QLineEdit *edit, QWidget *parent, bool directory, const QString &title, bool saveFile = false, const QString &filter = {})
 {
     auto row = new QWidget();
     auto layout = new QHBoxLayout(row);
@@ -34,15 +34,49 @@ QWidget *fileField(QLineEdit *edit, QWidget *parent, bool directory, const QStri
     layout->setSpacing(6);
     auto browse = new QPushButton("浏览…");
     browse->setProperty("variant", "outline");
+    browse->setAutoDefault(false);
     layout->addWidget(edit, 1);
     layout->addWidget(browse);
-    QObject::connect(browse, &QPushButton::clicked, parent, [edit, parent, directory, title]
+    QObject::connect(browse, &QPushButton::clicked, parent, [edit, parent, directory, title, saveFile, filter]
     {
         const auto path = directory ? QFileDialog::getExistingDirectory(parent, title, edit->text())
-            : QFileDialog::getOpenFileName(parent, title, edit->text());
+            : saveFile ? QFileDialog::getSaveFileName(parent, title, edit->text(), filter)
+            : QFileDialog::getOpenFileName(parent, title, edit->text(), filter);
         if (!path.isEmpty() && !edit->isReadOnly()) { edit->setText(QDir::fromNativeSeparators(path)); }
     });
     return row;
+}
+
+QString actionButtonTitle(const QString &action)
+{
+    if (action == "verify") { return "开始校验"; }
+    if (action == "erase") { return "开始擦除"; }
+    if (action == "read") { return "开始回读"; }
+    if (action == "probe") { return "探测目标"; }
+    if (action == "reset") { return "复位运行"; }
+    if (action == "halt") { return "暂停目标"; }
+    if (action == "resume") { return "恢复运行"; }
+    if (action == "server") { return "启动调试服务"; }
+    if (action == "custom") { return "执行自定义 Tcl"; }
+    return "开始烧录";
+}
+
+QJsonArray linesToArray(const QString &text)
+{
+    QJsonArray lines;
+    for (const auto &raw : text.split('\n'))
+    {
+        const auto trimmed = raw.trimmed();
+        if (!trimmed.isEmpty()) { lines.append(trimmed); }
+    }
+    return lines;
+}
+
+QString arrayToLines(const QJsonArray &values)
+{
+    QStringList lines;
+    for (const auto &value : values) { lines.append(value.toString()); }
+    return lines.join('\n');
 }
 
 Combo *configCombo(const QString &name, const QString &kind)
@@ -53,7 +87,7 @@ Combo *configCombo(const QString &name, const QString &kind)
     combo->setInsertPolicy(QComboBox::NoInsert);
     combo->setMinimumWidth(200);
     combo->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
-    combo->lineEdit()->setPlaceholderText("展开搜索，或填写 .cfg 完整路径");
+    combo->lineEdit()->setPlaceholderText("直接输入关键词搜索，展开选择，或填写 .cfg 完整路径");
     combo->setCompleter(nullptr);
     return combo;
 }
@@ -187,7 +221,8 @@ OpenOcdDialog::OpenOcdDialog(OpenOcdService *owner, QWidget *parent, bool embedd
     adapter = configCombo("openocdInterface", "调试器");
     target = configCombo("openocdTarget", "芯片");
     transport = choice("openocdTransport", {{"配置默认", "default"}, {"SWD", "swd"}, {"JTAG", "jtag"},
-        {"HLA SWD", "hla_swd"}, {"HLA JTAG", "hla_jtag"}, {"DAP direct SWD", "dapdirect_swd"}, {"DAP direct JTAG", "dapdirect_jtag"}});
+        {"HLA SWD", "hla_swd"}, {"HLA JTAG", "hla_jtag"}, {"DAP direct SWD", "dapdirect_swd"}, {"DAP direct JTAG", "dapdirect_jtag"},
+        {"SWIM", "swim"}});
     speed = new QSpinBox();
     speed->setObjectName("openocdSpeed");
     speed->setRange(0, 100000);
@@ -210,8 +245,12 @@ OpenOcdDialog::OpenOcdDialog(OpenOcdService *owner, QWidget *parent, bool embedd
     startup = choice("openocdStartup", {{"推荐流程（自动初始化）", "default"}, {"init → reset init", "reset_init"},
         {"init → reset halt", "reset_halt"}, {"init → halt（不复位）", "halt"}});
     resetConfig = choice("openocdResetConfig", {{"沿用开发板 / 芯片配置", "board"}, {"无复位线 · none", "none"},
-        {"SRST 复位线 · srst_only", "srst_only"}, {"复位下连接 · SRST", "connect_assert_srst"}});
+        {"软件复位 · none separate", "software"}, {"SRST 复位线 · srst_only", "srst_only"},
+        {"复位下连接 · connect_under_reset", "connect_under_reset"}, {"复位下连接 · SRST (srst_nogate)", "connect_assert_srst"}});
     resetConfig->setToolTip("复位下连接需要实际接好 SRST，并且目标、探针均支持。默认沿用配置文件，不猜测接线。");
+    autoResetFallback = new QCheckBox("普通连接失败时自动切换复位下连接重试");
+    autoResetFallback->setObjectName("openocdAutoResetFallback");
+    autoResetFallback->setToolTip("仅在复位接线为「沿用开发板 / 芯片配置」时生效；导出的脚本也会同步包含自动重试。");
     timeout = new QSpinBox();
     timeout->setRange(5, 600);
     timeout->setSuffix(" s");
@@ -221,6 +260,7 @@ OpenOcdDialog::OpenOcdDialog(OpenOcdService *owner, QWidget *parent, bool embedd
     flowForm->addRow("烧录流程", strategy);
     flowForm->addRow("初始化", startup);
     flowForm->addRow("复位接线", resetConfig);
+    flowForm->addRow("", autoResetFallback);
     flowForm->addRow("任务超时", timeout);
     flowHint = new QLabel();
     flowHint->setWordWrap(true);
@@ -233,10 +273,33 @@ OpenOcdDialog::OpenOcdDialog(OpenOcdService *owner, QWidget *parent, bool embedd
     advanced->setAutoDefault(false);
     deviceForm->addRow(advanced);
 
-    auto firmware = new QGroupBox("固件");
+    auto firmware = new QGroupBox("操作与固件");
     auto firmwareLayout = new QVBoxLayout(firmware);
     firmwareLayout->setContentsMargins(12, 18, 12, 12);
-    images = new QTableWidget(0, 2, firmware);
+    firmwareLayout->setSpacing(8);
+    auto actionRow = new QFormLayout();
+    actionRow->setContentsMargins(0, 0, 0, 0);
+    actionRow->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+    action = choice("openocdAction", {
+        {"烧录固件 (flash)", "flash"},
+        {"校验固件 (verify)", "verify"},
+        {"擦除区域 (erase)", "erase"},
+        {"回读内存 / Flash (read)", "read"},
+        {"探测目标与 Flash (probe)", "probe"},
+        {"复位运行 (reset)", "reset"},
+        {"暂停目标 (halt)", "halt"},
+        {"恢复运行 (resume)", "resume"},
+        {"调试服务 GDB / Telnet / Tcl (server)", "server"},
+        {"自定义 Tcl (custom)", "custom"}
+    });
+    actionRow->addRow("操作类型", action);
+    firmwareLayout->addLayout(actionRow);
+
+    firmwarePanel = new QWidget(firmware);
+    auto firmwarePanelLayout = new QVBoxLayout(firmwarePanel);
+    firmwarePanelLayout->setContentsMargins(0, 0, 0, 0);
+    firmwarePanelLayout->setSpacing(6);
+    images = new QTableWidget(0, 2, firmwarePanel);
     images->setObjectName("openocdImages");
     images->setHorizontalHeaderLabels({"文件路径", "BIN 烧录地址"});
     images->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
@@ -253,20 +316,92 @@ OpenOcdDialog::OpenOcdDialog(OpenOcdService *owner, QWidget *parent, bool embedd
     auto remove = new QPushButton("移除选中");
     add->setProperty("variant", "outline");
     remove->setProperty("variant", "outline");
-    auto fileHint = new QLabel("ELF / HEX / S19 使用文件内地址；BIN 填 0x 地址。ESP 支持多分段。");
+    auto fileHint = new QLabel("ELF / AXF / HEX / S19 / MOT 使用文件内地址；BIN 填 0x 地址。ESP 支持多分段。");
     fileHint->setWordWrap(true);
     fileHint->setObjectName("muted");
     filesRow->addWidget(add);
     filesRow->addWidget(remove);
     filesRow->addStretch();
-    firmwareLayout->addLayout(filesRow);
-    firmwareLayout->addWidget(images);
-    firmwareLayout->addWidget(fileHint);
-    auto verifyRow = new QHBoxLayout();
+    firmwarePanelLayout->addLayout(filesRow);
+    firmwarePanelLayout->addWidget(images);
+    firmwarePanelLayout->addWidget(fileHint);
+    verifyRowWidget = new QWidget(firmwarePanel);
+    auto verifyRow = new QHBoxLayout(verifyRowWidget);
+    verifyRow->setContentsMargins(0, 0, 0, 0);
     verifyRow->addWidget(verify);
     verifyRow->addWidget(resetRun);
     verifyRow->addStretch();
-    firmwareLayout->addLayout(verifyRow);
+    firmwarePanelLayout->addWidget(verifyRowWidget);
+    firmwareLayout->addWidget(firmwarePanel);
+
+    rangePanel = new QWidget(firmware);
+    rangeForm = new QFormLayout(rangePanel);
+    rangeForm->setContentsMargins(0, 0, 0, 0);
+    rangeForm->setVerticalSpacing(8);
+    rangeForm->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+    rangeAddress = new QLineEdit();
+    rangeAddress->setObjectName("openocdRangeAddress");
+    rangeAddress->setPlaceholderText("例如 0x08000000");
+    rangeLength = new QLineEdit();
+    rangeLength->setObjectName("openocdRangeLength");
+    rangeLength->setPlaceholderText("例如 0x4000 或 16384");
+    readOutput = new QLineEdit();
+    readOutput->setObjectName("openocdReadOutput");
+    readOutput->setPlaceholderText("新输出 .bin 文件路径（不覆盖已有文件）");
+    rangeForm->addRow("起始地址", rangeAddress);
+    rangeForm->addRow("范围长度", rangeLength);
+    rangeForm->addRow("输出文件", fileField(readOutput, this, false, "选择回读输出文件", true, "二进制文件 (*.bin);;所有文件 (*)"));
+    firmwareLayout->addWidget(rangePanel);
+
+    serverPanel = new QWidget(firmware);
+    auto serverForm = new QFormLayout(serverPanel);
+    serverForm->setContentsMargins(0, 0, 0, 0);
+    serverForm->setVerticalSpacing(8);
+    serverForm->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+    const auto makePortSpin = [](const QString &name, int defaultVal)
+    {
+        auto spin = new QSpinBox();
+        spin->setObjectName(name);
+        spin->setRange(0, 65535);
+        spin->setSpecialValueText("禁用");
+        spin->setValue(defaultVal);
+        return spin;
+    };
+    gdbPort = makePortSpin("openocdGdbPort", 3333);
+    telnetPort = makePortSpin("openocdTelnetPort", 4444);
+    tclPort = makePortSpin("openocdTclPort", 6666);
+    serverForm->addRow("GDB 端口", gdbPort);
+    serverForm->addRow("Telnet 端口", telnetPort);
+    serverForm->addRow("Tcl 端口", tclPort);
+    auto serverHint = new QLabel("启动后监听 127.0.0.1，可执行 reset halt 并持续保持，点击「取消任务」停止服务。端口设为 0 可单独禁用。");
+    serverHint->setWordWrap(true);
+    serverHint->setObjectName("muted");
+    serverForm->addRow(serverHint);
+    firmwareLayout->addWidget(serverPanel);
+
+    customPanel = new QWidget(firmware);
+    auto customForm = new QFormLayout(customPanel);
+    customForm->setContentsMargins(0, 0, 0, 0);
+    customForm->setVerticalSpacing(8);
+    customForm->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+    customScript = new QLineEdit();
+    customScript->setObjectName("openocdCustomScript");
+    customScript->setPlaceholderText("可选：先 source 自定义 .tcl / .cfg 脚本");
+    customCommands = new QPlainTextEdit();
+    customCommands->setObjectName("openocdCustomCommands");
+    customCommands->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+    customCommands->setPlaceholderText("每行一条 OpenOCD Tcl 命令，例如：\ninit\nreset halt\nmdw 0x08000000 16");
+    customCommands->setFixedHeight(110);
+    customForm->addRow("Tcl 脚本", fileField(customScript, this, false, "选择自定义 Tcl 脚本", false, "OpenOCD / Tcl 脚本 (*.tcl *.cfg);;所有文件 (*)"));
+    customForm->addRow("Tcl 命令", customCommands);
+    firmwareLayout->addWidget(customPanel);
+
+    actionHint = new QLabel();
+    actionHint->setWordWrap(true);
+    actionHint->setObjectName("muted");
+    firmwareLayout->addWidget(actionHint);
+    firmwareLayout->addStretch();
+
     columns->addWidget(firmware, 1);
     body->addStretch();
     configurationTabs->addTab(scrollPanel(editor, "openocdScroll"), "目标与固件");
@@ -279,6 +414,12 @@ OpenOcdDialog::OpenOcdDialog(OpenOcdService *owner, QWidget *parent, bool embedd
     auto adapterOptions = new QGroupBox("调试连接");
     auto adapterOptionsForm = form(adapterOptions);
     adapterOptionsForm->addRow("调试时钟", speed);
+    beforeTarget = new QPlainTextEdit();
+    beforeTarget->setObjectName("openocdBeforeTarget");
+    beforeTarget->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+    beforeTarget->setPlaceholderText("在加载芯片配置前执行的 Tcl（每行一条），例如：\nset WORKAREASIZE 0x4000");
+    beforeTarget->setFixedHeight(84);
+    adapterOptionsForm->addRow("芯片前置 Tcl", beforeTarget);
     auto defaultHint = new QLabel("调试时钟为 0 时沿用配置文件。多板并行时，请在目标页填写不同的调试器序列号。");
     defaultHint->setWordWrap(true);
     defaultHint->setObjectName("muted");
@@ -312,6 +453,32 @@ OpenOcdDialog::OpenOcdDialog(OpenOcdService *owner, QWidget *parent, bool embedd
     plan = outputText("openocdPlan");
     resultTabs->addTab(logs, "运行日志");
     resultTabs->addTab(plan, "执行预览");
+
+    auto scriptPage = new QWidget();
+    scriptPage->setObjectName("openocdScriptPreviewPage");
+    auto scriptPageLayout = new QVBoxLayout(scriptPage);
+    scriptPageLayout->setContentsMargins(6, 6, 6, 6);
+    scriptPageLayout->setSpacing(6);
+    auto scriptBar = new QHBoxLayout();
+    scriptFileChoice = new Combo();
+    scriptFileChoice->setObjectName("openocdScriptFile");
+    scriptFileChoice->setMinimumWidth(140);
+    auto copyScript = new QPushButton("复制当前脚本");
+    copyScript->setObjectName("openocdCopyScript");
+    copyScript->setProperty("variant", "outline");
+    copyScript->setAutoDefault(false);
+    exportScriptsPreviewButton = new QPushButton("导出全部脚本…");
+    exportScriptsPreviewButton->setObjectName("openocdExportScriptsPreview");
+    exportScriptsPreviewButton->setProperty("variant", "outline");
+    exportScriptsPreviewButton->setAutoDefault(false);
+    scriptBar->addWidget(scriptFileChoice, 1);
+    scriptBar->addWidget(copyScript);
+    scriptBar->addWidget(exportScriptsPreviewButton);
+    scriptPageLayout->addLayout(scriptBar);
+    scriptPreview = outputText("openocdScriptPreview");
+    scriptPageLayout->addWidget(scriptPreview, 1);
+    resultTabs->addTab(scriptPage, "脚本预览");
+
     outputLayout->addWidget(resultTabs, 1);
     split->addWidget(output);
     split->setStretchFactor(0, 3);
@@ -335,16 +502,20 @@ OpenOcdDialog::OpenOcdDialog(OpenOcdService *owner, QWidget *parent, bool embedd
     connectTarget = new QPushButton("连接检查");
     connectTarget->setObjectName("openocdConnect");
     connectTarget->setToolTip("初始化并暂停目标，不写闪存；显式选择 reset 时也会复位设备。");
+    exportScriptsButton = new QPushButton("导出脚本…");
+    exportScriptsButton->setObjectName("openocdExportScripts");
+    exportScriptsButton->setToolTip("导出跨平台 7 文件 OpenOCD 脚本目录（flash.cfg / job.cfg / actions.tcl / .ps1 / .cmd / .sh / .py），外部引用固件、支持命令行覆盖参数与自动复位下连接重试。");
     flash = new QPushButton("开始烧录");
     flash->setObjectName("openocdFlash");
     flash->setProperty("primary", true);
     flash->setAutoDefault(false);
     cancelJob = new QPushButton("取消任务");
     cancelJob->setObjectName("openocdCancel");
-    for (auto button : {version, connectTarget, flash, cancelJob}) { button->setAutoDefault(false); }
-    for (auto button : {version, connectTarget, cancelJob}) { button->setProperty("variant", "outline"); }
+    for (auto button : {version, connectTarget, exportScriptsButton, flash, cancelJob}) { button->setAutoDefault(false); }
+    for (auto button : {version, connectTarget, exportScriptsButton, cancelJob}) { button->setProperty("variant", "outline"); }
     actions->addWidget(version);
     actions->addWidget(connectTarget);
+    actions->addWidget(exportScriptsButton);
     actions->addStretch();
     actions->addWidget(cancelJob);
     actions->addWidget(flash);
@@ -386,10 +557,32 @@ OpenOcdDialog::OpenOcdDialog(OpenOcdService *owner, QWidget *parent, bool embedd
         catch (const std::exception &exception) { status->setText(QString::fromUtf8(exception.what())); }
     });
     connect(advanced, &QPushButton::clicked, this, [this] { configurationTabs->setCurrentIndex(1); });
-    for (auto edit : {executable, scripts, adapterSerial}) { connect(edit, &QLineEdit::textChanged, this, &OpenOcdDialog::commit); }
+    connect(exportScriptsButton, &QPushButton::clicked, this, &OpenOcdDialog::exportScriptsInteractive);
+    connect(exportScriptsPreviewButton, &QPushButton::clicked, this, &OpenOcdDialog::exportScriptsInteractive);
+    connect(copyScript, &QPushButton::clicked, this, [this]
+    {
+        if (auto clipboard = QGuiApplication::clipboard())
+        {
+            clipboard->setText(scriptPreview->toPlainText());
+            status->setText("已复制当前脚本内容：" + scriptFileChoice->currentText());
+        }
+    });
+    connect(scriptFileChoice, &Combo::currentIndexChanged, this, [this](int index)
+    {
+        if (index >= 0 && index < cachedScriptFiles.size())
+        {
+            scriptPreview->setPlainText(cachedScriptFiles[index].toObject()["content"].toString());
+        }
+    });
+    for (auto edit : {executable, scripts, adapterSerial, rangeAddress, rangeLength, readOutput, customScript})
+    {
+        connect(edit, &QLineEdit::textChanged, this, &OpenOcdDialog::commit);
+    }
+    connect(beforeTarget, &QPlainTextEdit::textChanged, this, &OpenOcdDialog::commit);
+    connect(customCommands, &QPlainTextEdit::textChanged, this, &OpenOcdDialog::commit);
     connect(executable, &QLineEdit::editingFinished, this, &OpenOcdDialog::refreshCatalog);
     connect(scripts, &QLineEdit::editingFinished, this, &OpenOcdDialog::refreshCatalog);
-    for (auto combo : {mode, transport, startup, resetConfig}) { connect(combo, &Combo::currentIndexChanged, this, &OpenOcdDialog::commit); }
+    for (auto combo : {mode, transport, startup, resetConfig, action}) { connect(combo, &Combo::currentIndexChanged, this, &OpenOcdDialog::commit); }
     for (auto combo : {board, adapter, target}) { connect(combo, &Combo::currentTextChanged, this, &OpenOcdDialog::commit); }
     connect(strategy, &Combo::currentIndexChanged, this, [this]
     {
@@ -401,8 +594,8 @@ OpenOcdDialog::OpenOcdDialog(OpenOcdService *owner, QWidget *parent, bool embedd
         }
         commit();
     });
-    for (auto spin : {speed, timeout}) { connect(spin, &QSpinBox::valueChanged, this, &OpenOcdDialog::commit); }
-    for (auto check : {verify, resetRun}) { connect(check, &QCheckBox::toggled, this, &OpenOcdDialog::commit); }
+    for (auto spin : {speed, timeout, gdbPort, telnetPort, tclPort}) { connect(spin, &QSpinBox::valueChanged, this, &OpenOcdDialog::commit); }
+    for (auto check : {verify, resetRun, autoResetFallback}) { connect(check, &QCheckBox::toggled, this, &OpenOcdDialog::commit); }
     connect(images, &QTableWidget::itemChanged, this, [this](QTableWidgetItem *item)
     {
         if (item->column() == 0)
@@ -414,7 +607,7 @@ OpenOcdDialog::OpenOcdDialog(OpenOcdService *owner, QWidget *parent, bool embedd
     });
     connect(add, &QPushButton::clicked, this, [this]
     {
-        const auto files = QFileDialog::getOpenFileNames(this, "选择固件", {}, "固件 (*.elf *.hex *.ihex *.s19 *.srec *.bin)");
+        const auto files = QFileDialog::getOpenFileNames(this, "选择固件", {}, "固件 (*.elf *.axf *.hex *.ihex *.s19 *.srec *.mot *.bin)");
         if (files.isEmpty() || service->busy()) { return; }
         syncing = true;
         if (strategy->currentData() != "esp") { images->setRowCount(0); }
@@ -443,7 +636,11 @@ OpenOcdDialog::OpenOcdDialog(OpenOcdService *owner, QWidget *parent, bool embedd
     });
     connect(version, &QPushButton::clicked, this, [this] { run("version"); });
     connect(connectTarget, &QPushButton::clicked, this, [this] { run("connect"); });
-    connect(flash, &QPushButton::clicked, this, [this] { run("flash"); });
+    connect(flash, &QPushButton::clicked, this, [this]
+    {
+        const auto selectedAction = action->currentData().toString();
+        run(selectedAction.isEmpty() ? QStringLiteral("flash") : selectedAction);
+    });
     connect(cancelJob, &QPushButton::clicked, this, [this]
     {
         const auto state = service->state(0, 1);
@@ -565,6 +762,29 @@ void OpenOcdDialog::loadConfiguration(const QString &path, qint64 expectedRevisi
     service->importConfiguration(document.object(), expectedRevision);
 }
 
+QJsonObject OpenOcdDialog::exportScriptsToDirectory(const QString &directory) const
+{
+    return service->exportScripts(directory, action->currentData().toString());
+}
+
+void OpenOcdDialog::exportScriptsInteractive()
+{
+    if (!service->busy()) { commit(); }
+    const auto directory = QFileDialog::getExistingDirectory(this, "选择 OpenOCD 导出脚本的目标目录");
+    if (directory.isEmpty()) { return; }
+    try
+    {
+        const auto exported = exportScriptsToDirectory(directory);
+        status->setText(QString("已导出 %1 个跨平台脚本文件到：%2")
+            .arg(exported["files"].toArray().size())
+            .arg(QDir::toNativeSeparators(exported["output_dir"].toString())));
+    }
+    catch (const std::exception &exception)
+    {
+        status->setText(QString::fromUtf8(exception.what()));
+    }
+}
+
 bool OpenOcdDialog::eventFilter(QObject *object, QEvent *event)
 {
     if (object == configurationTabs && event->type() == QEvent::Resize && layoutReady && !arranging) { layoutTimer.start(); }
@@ -627,12 +847,24 @@ void OpenOcdDialog::load()
     selectValue(transport, config["transport"]);
     selectValue(strategy, config["strategy"]);
     selectValue(startup, config["startup"]);
-    selectValue(resetConfig, config["reset_config"]);
+    const auto resetVal = config["reset_config"].toString();
+    selectValue(resetConfig, resetVal == "srst_nogate" ? QJsonValue("connect_assert_srst") : QJsonValue(resetVal));
+    selectValue(action, config["action"]);
     speed->setValue(config["speed_khz"].toInt());
     timeout->setValue(config["timeout_ms"].toInt() / 1000);
+    gdbPort->setValue(config["gdb_port"].toInt());
+    telnetPort->setValue(config["telnet_port"].toInt());
+    tclPort->setValue(config["tcl_port"].toInt());
     adapterSerial->setText(config["adapter_serial"].toString());
+    rangeAddress->setText(config["range_address"].toString());
+    rangeLength->setText(config["range_length"].toString());
+    readOutput->setText(config["read_output"].toString());
+    customScript->setText(config["custom_script"].toString());
+    beforeTarget->setPlainText(arrayToLines(config["before_target"].toArray()));
+    customCommands->setPlainText(arrayToLines(config["custom_commands"].toArray()));
     verify->setChecked(config["verify"].toBool());
     resetRun->setChecked(config["reset_run"].toBool());
+    autoResetFallback->setChecked(config["auto_reset_fallback"].toBool());
     images->setRowCount(0);
     for (const auto &value : config["images"].toArray())
     {
@@ -661,8 +893,16 @@ bool OpenOcdDialog::commit()
         {"executable", executable->text()}, {"scripts_dir", scripts->text()}, {"mode", mode->currentData().toString()},
         {"board", board->currentText()}, {"interface", adapter->currentText()}, {"target", target->currentText()},
         {"transport", transport->currentData().toString()}, {"strategy", strategy->currentData().toString()}, {"startup", startup->currentData().toString()},
-        {"reset_config", resetConfig->currentData().toString()}, {"speed_khz", speed->value()}, {"timeout_ms", timeout->value() * 1000},
-        {"adapter_serial", adapterSerial->text()}, {"verify", verify->isChecked()}, {"reset_run", resetRun->isChecked()}, {"images", files}
+        {"reset_config", resetConfig->currentData().toString()}, {"action", action->currentData().toString()},
+        {"speed_khz", speed->value()}, {"timeout_ms", timeout->value() * 1000},
+        {"gdb_port", gdbPort->value()}, {"telnet_port", telnetPort->value()}, {"tcl_port", tclPort->value()},
+        {"adapter_serial", adapterSerial->text()},
+        {"range_address", rangeAddress->text()}, {"range_length", rangeLength->text()}, {"read_output", readOutput->text()},
+        {"custom_script", customScript->text()},
+        {"before_target", linesToArray(beforeTarget->toPlainText())},
+        {"custom_commands", linesToArray(customCommands->toPlainText())},
+        {"verify", verify->isChecked()}, {"reset_run", resetRun->isChecked()},
+        {"auto_reset_fallback", autoResetFallback->isChecked()}, {"images", files}
     };
     const auto rtt = rttSettings->configuration();
     for (auto field = rtt.begin(); field != rtt.end(); ++field) { config[field.key()] = *field; }
@@ -718,6 +958,38 @@ void OpenOcdDialog::resizeFirmwareTable()
     images->setFixedHeight(fileHeight);
 }
 
+void OpenOcdDialog::refreshScriptPreview()
+{
+    const auto selectedName = scriptFileChoice->currentText();
+    try
+    {
+        const auto bundle = service->previewScripts(action->currentData().toString());
+        cachedScriptFiles = bundle["files"].toArray();
+        const QSignalBlocker blocker(scriptFileChoice);
+        scriptFileChoice->clear();
+        int restoreIndex = 0;
+        for (int i = 0; i < cachedScriptFiles.size(); ++i)
+        {
+            const auto name = cachedScriptFiles[i].toObject()["name"].toString();
+            scriptFileChoice->addItem(name);
+            if (name == selectedName) { restoreIndex = i; }
+        }
+        if (scriptFileChoice->count() > 0)
+        {
+            scriptFileChoice->setCurrentIndex(restoreIndex);
+            scriptPreview->setPlainText(cachedScriptFiles[restoreIndex].toObject()["content"].toString());
+        }
+    }
+    catch (const std::exception &exception)
+    {
+        cachedScriptFiles = {};
+        const QSignalBlocker blocker(scriptFileChoice);
+        scriptFileChoice->clear();
+        scriptPreview->setPlainText("完善目标与硬件配置后将在这里预览可导出的 7 个跨平台脚本文件。\n\n"
+            + QString::fromUtf8(exception.what()));
+    }
+}
+
 void OpenOcdDialog::refreshPlan()
 {
     resizeFirmwareTable();
@@ -726,6 +998,25 @@ void OpenOcdDialog::refreshPlan()
     deviceForm->setRowVisible(adapter, !boardMode);
     deviceForm->setRowVisible(target, !boardMode);
     deviceForm->setRowVisible(transport, !boardMode);
+    const auto selectedAction = action->currentData().toString().isEmpty()
+        ? QStringLiteral("flash") : action->currentData().toString();
+    firmwarePanel->setVisible(selectedAction == "flash" || selectedAction == "verify");
+    verifyRowWidget->setVisible(selectedAction == "flash");
+    rangePanel->setVisible(selectedAction == "erase" || selectedAction == "read");
+    rangeForm->setRowVisible(2, selectedAction == "read");
+    serverPanel->setVisible(selectedAction == "server");
+    customPanel->setVisible(selectedAction == "custom");
+    const QMap<QString, QString> simpleHints {
+        {"probe", "探测当前连接的目标核心（targets）与 Flash 信息（flash banks），不写入闪存。"},
+        {"reset", "连接目标并执行 reset run 使固件重新运行。"},
+        {"halt", "连接目标并暂停 CPU 执行（halt），便于排查状态。"},
+        {"resume", "连接目标并恢复 CPU 运行（resume）。"}
+    };
+    actionHint->setText(simpleHints.value(selectedAction));
+    actionHint->setVisible(simpleHints.contains(selectedAction));
+    flash->setText(actionButtonTitle(selectedAction));
+    autoResetFallback->setEnabled(resetConfig->currentData() == "board");
+
     const bool esp = strategy->currentData() == "esp";
     startup->setEnabled(!esp);
     flowHint->setText(esp
@@ -739,7 +1030,7 @@ void OpenOcdDialog::refreshPlan()
     auto previewText = showingRtt ? rttPlan : plan;
     try
     {
-        const auto preview = service->preview(showingRtt ? "rtt" : "flash");
+        const auto preview = service->preview(showingRtt ? "rtt" : selectedAction);
         const auto program = preview["executable"].toString();
         const auto script = preview["script"].toString();
         previewText->setPlainText(program.isEmpty() ? script : program + "\n\n" + script);
@@ -748,6 +1039,7 @@ void OpenOcdDialog::refreshPlan()
     {
         previewText->setPlainText("完善配置后将在这里显示执行步骤。\n\n" + QString::fromUtf8(exception.what()));
     }
+    if (!showingRtt) { refreshScriptPreview(); }
 }
 
 void OpenOcdDialog::refreshState()
@@ -786,12 +1078,14 @@ void OpenOcdDialog::refreshState()
     const bool busy = state["running"].toBool();
     const bool stoppable = busy && state["status"] == "running";
     for (auto editor : configurationEditors) { editor->setEnabled(!busy); }
-    for (auto edit : {executable, scripts, adapterSerial}) { edit->setReadOnly(busy); }
+    for (auto edit : {executable, scripts, adapterSerial, rangeAddress, rangeLength, readOutput, customScript}) { edit->setReadOnly(busy); }
+    beforeTarget->setReadOnly(busy);
+    customCommands->setReadOnly(busy);
     rttSettings->setEnabled(!busy);
     version->setEnabled(!busy);
     connectTarget->setEnabled(!busy);
     flash->setEnabled(!busy);
-    flash->setToolTip(busy && isRtt ? "停止 RTT 后可以烧录" : QString());
+    flash->setToolTip(busy && isRtt ? "停止 RTT 后可以执行其他操作" : QString());
     cancelJob->setVisible(busy && !isRtt);
     cancelJob->setEnabled(stoppable && !isRtt);
     rttAction->setEnabled(!busy || (isRtt && stoppable));
@@ -800,7 +1094,7 @@ void OpenOcdDialog::refreshState()
     const auto rttPhase = rtt["status"].toString();
     const auto jobStatus = state["status"].toString();
     const auto received = rtt["received_bytes"].toInteger();
-    progress->setVisible(busy && !(isRtt && rttPhase == "connected"));
+    progress->setVisible(busy && !(isRtt && rttPhase == "connected") && !state["server_ready"].toBool());
     if (rttWasActive && isRtt && !busy && received == 0 && (jobStatus == "failed" || jobStatus == "timed_out")
         && workspaceTabs->currentWidget() == rttPage && rttResultTabs->currentWidget() == rttConsole)
     {
@@ -830,6 +1124,24 @@ void OpenOcdDialog::refreshState()
         }
     }
     else if (stoppable && operation == "flash") { text = "正在烧录"; }
+    else if (stoppable && operation == "verify") { text = "正在校验固件"; }
+    else if (stoppable && operation == "erase") { text = "正在擦除区域"; }
+    else if (stoppable && operation == "read") { text = "正在回读内存 / Flash"; }
+    else if (stoppable && operation == "probe") { text = "正在探测目标"; }
+    else if (stoppable && operation == "reset") { text = "正在复位目标"; }
+    else if (stoppable && operation == "halt") { text = "正在暂停目标"; }
+    else if (stoppable && operation == "resume") { text = "正在恢复运行"; }
+    else if (stoppable && operation == "custom") { text = "正在执行自定义 Tcl"; }
+    else if (stoppable && operation == "server")
+    {
+        const auto config = service->configuration();
+        text = state["server_ready"].toBool()
+            ? QString("调试服务运行中 · GDB %1 · Telnet %2 · Tcl %3")
+                .arg(config["gdb_port"].toInt())
+                .arg(config["telnet_port"].toInt())
+                .arg(config["tcl_port"].toInt())
+            : "正在启动 OpenOCD 调试服务";
+    }
     else if (stoppable && operation == "connect") { text = "正在检查连接"; }
     else if (stoppable && operation == "version") { text = "正在检查版本"; }
     if (!job.isEmpty()) { text += QString(" · %1 s").arg(state["elapsed_ms"].toInteger() / 1000.0, 0, 'f', 1); }

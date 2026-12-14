@@ -1,5 +1,22 @@
 # 开发交接记录
 
+## 2026-12-14 — 精简 MCP 工具至 11 个、扩展 OpenOCD 全能力接管与跨平台脚本导出
+
+- 基于 `fix/update-first-open`（`589ab8b`）在工作树 `build/fix-fullscreen-close-worktree` 新建分支 `feat/mcp-streamline-openocd`。
+- **MCP 工具精简（35 → 11，零功能损失 + 100% 旧工具名兼容）**：
+  - `tools/list` 聚合为 11 个工具：`read_usage_guide`、`get_status`（新增 `include_ports` 枚举串口）、`manage_connection`（`open`/`close`）、`send_data`、`read_channel`（`events`/`waveform`/`structured`/`script_results`，保留 `wait_ms` 长轮询与必填 `channel_id`）、`search_logs`（`list_views`/`search`）、`frame_script`（`get`/`validate`/`set`）、`model_3d`（`list`/`open`/`state`/`configure`/`capture`/`export`/`import`，`capture` 保留原生 MCP PNG `image` 块）、`openocd_inspect`（`list_views`/`list_configs`/`state`/`preview`/`export_config`/`preview_scripts`）、`openocd_control`（`create`/`close`/`configure`/`import_config`/`start`/`cancel`/`export_scripts`）、`openocd_rtt`（`read`/`search`）。
+  - `McpServer::call()` 保留全部旧版细分工具名向后兼容路由，并保留独立游标、协议开关和 AI 控制权限门禁。
+- **OpenOCD 全能力扩展与 AI 完整接管**（参考 `E:\demo\openocd-flash-studio`）：
+  - `OpenOcdService` 扩展支持全部 13 种操作：`version`、`connect`、`flash`、`verify`、`erase`、`read`、`probe`、`reset`、`halt`、`resume`、持久 `server`（独立配置 `gdb_port` / `telnet_port` / `tcl_port`，`state.server_ready` 标记就绪）、`custom`（`custom_script` + `custom_commands`）与 `rtt`。
+  - 新增 `before_target` 前置 Tcl、`swim` 传输、`software` / `connect_under_reset` / `srst_nogate` 复位配置、`.axf` / `.mot` 固件格式，以及 `auto_reset_fallback`（普通连接失败自动切换 `connect_assert_srst` 单次重试）。
+  - 新增 `src/core/openocd_scripts.cpp` 实现 `previewScripts()` 与 `exportScripts()`，生成 7 文件跨平台脚本包（`flash.cfg`、`job.cfg`、`actions.tcl`、`<name>.ps1`、`<name>.cmd` [CRLF]、`<name>.sh` [LF]、`<name>.py`，`server` 输出至 `debug/`；外部引用固件不复制、支持运行时 CLI 覆盖与自动 `connect_assert_srst` 重试，新建目录原子落盘、重复导出安全覆写且保留无关文件）。
+  - `OpenOcdDialog` 新增操作类型切换（动态展示固件/地址范围/调试服务端口/自定义 Tcl 表单）、`before_target` 与自动复位下连接重试开关、右侧「脚本预览」页签与底部「导出脚本…」按钮；`SearchableCombo` 支持未展开下拉框时直接在输入框内实时搜索匹配（`Qt::ToolTip` 非抢焦高度自适应列表，支持 `↑`/`↓`/`Enter`/`Esc`/鼠标点击与一键清除，展开后亦可继续搜索），并修正 `QLineEdit QToolButton` 清除按钮垂直居中对齐；同步更新内置 `skills/serial-workbench/` 指南、中英文 README、`resources/releases/history.json` 及 `docs/releases/0.15.50.md`。
+- **验证**：
+  - Windows Release 构建通过（`SerialWorkbench`、`SerialWorkbenchCLI`、`SerialWorkbenchMCP` 及全部测试可执行文件）。
+  - Windows 实窗运行 7 组原生 Qt 测试全部通过：`mcp_protocol_tests` 15/15、`openocd_tests` 29/29（1 项真实 OpenOCD 跳过，含新操作、自动重试、脚本导出、GUI 与真实窗口浅色/深色/紧凑截图核查）、`openocd_rtt_tests` 12/12、`model3d_mcp_tests` 8/8（含 `model_3d(action=capture)` HTTP PNG 块）、`mcp_workflow_tests` 12/12、`agent_tests` 22/22、`dialog_resize_tests` 13/13。
+  - 隔离部署包通过 3 组 Python HTTP/STDIO 端到端集成测试：`smoke_cli.py`（5/5）、`smoke_openocd.py`（含 `openocd_inspect`/`openocd_control` 脚本预览与导出 + RTT 全流程）、`smoke_native.py`（4/4）。
+- **剩余项与风险**：本轮未接真实硬件探针/OpenOCD 二进制执行实机烧录，也未推送分支、合入主线、打包正式安装包或覆盖 `E:\SerialWorkbench`。
+
 ## 2026-12-14 — 修复首次打开软件不提示更新、退出重开才提示的问题
 
 - 从 `origin/main`（`af41029`）在工作树 `build/fix-fullscreen-close-worktree` 新建分支 `fix/update-first-open`。

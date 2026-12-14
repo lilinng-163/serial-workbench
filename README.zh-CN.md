@@ -35,7 +35,7 @@
 | 🕘 **版本回溯** | 在设置中查看最近三个正式版本的特性并下载安装包，窗口底部显示当前运行版本。 |
 | 🎛️ **串口控制** | 滑块、数字输入、开关、按钮和下拉框；控件组、自由拖动缩放并跟随窗口宽度、预设与各控件独立自动发送。 |
 | 📦 **文件与协议** | 可调分块和间隔的原始发送、XMODEM-CRC 和 XMODEM-1K 文件传输，以及带持久状态和校验函数的 C 风格帧脚本。 |
-| 💾 **OpenOCD（开发版）** | 多板独立工作台标签页，每页 GUI / MCP 共用配置、任务和日志；不同探针序列号可并行烧录。支持 JSON 配置导入导出、搜索开发板/调试器/芯片、初始化与复位选择、固件地址、校验与独立取消，固件烧录与 RTT 日志分区，运行期间可切换查看配置。支持全宽 RTT 彩色终端、独立连接设置、GUI/MCP 原生搜索、可调大小弹窗和 MCP 独立读取，可共用 GDB 或接入已有 RTT 服务。使用外部 OpenOCD 安装。[使用指南](skills/serial-workbench/references/openocd.md)。 |
+| 💾 **OpenOCD** | 多板独立工作台标签页，GUI / MCP 共用配置、任务和日志；支持 **13 种操作**（`version`、`connect`、`flash`、`verify`、`erase`、`read`、`probe`、`reset`、`halt`、`resume`、持久 GDB/Telnet/Tcl `server`、自定义 `custom` Tcl 与 `rtt`）、ELF/AXF/HEX/S19/MOT/BIN、`SWIM` 传输、`before_target` 前置命令、连接失败自动 `connect_assert_srst` 重试、JSON 配置导入导出与 **7 文件跨平台脚本导出**（`flash.cfg`、`job.cfg`、`actions.tcl`、`.ps1`、`.cmd`、`.sh`、`.py`）。全宽 RTT 彩色终端支持 GUI/MCP 原生搜索。使用外部 OpenOCD 安装。[使用指南](skills/serial-workbench/references/openocd.md)。 |
 | 🤖 **AI 协作** | Streamable HTTP / STDIO MCP、按协议开放、默认只读，以及独立的 AI 控制权限。 |
 | 🎨 **工作空间** | 可分离标签、浅色/深色主题、选色盘与十六进制主题色、自定义背景、数据字体与各页面一键清空。 |
 
@@ -62,7 +62,7 @@
 
 **[下载最新版本 →](https://github.com/lilinng-163/serial-workbench/releases/latest)**
 
-v0.15.49 修复 Windows 最大化/全屏后鼠标与右上角窗口按钮消失的问题，并让后台实例脱离宿主 Job Object 防止意外自行关闭。[查看更新说明](docs/releases/0.15.49.md)。
+v0.15.50 精简 MCP 为 11 个工具（完整兼容旧工具名），新增 OpenOCD 全 13 种操作的 AI 接管与 7 文件跨平台脚本导出、下拉框未展开直搜，并修复首次打开不弹更新提示的问题。[查看更新说明](docs/releases/0.15.50.md)。
 
 | 文件 | 适合的使用方式 |
 | --- | --- |
@@ -96,7 +96,7 @@ Windows 安装器在开始菜单直接显示透明 Logo 的启动入口，升级
 ```
 
 
-AI 可通过 `list_search_views`、`search_logs` 原生调用 GUI 搜索，通过 `get_frame_script`、`validate_frame_script`、`set_frame_script` 读取、试解析并应用串口脚本。写入需要 AI 控制权限和最新 revision，不覆盖 GUI 未保存内容。安装器默认勾选检测到的 Agent skill，也可在设置 → AI / MCP → Agent 接入 → 配置 skill 中随时安装或更新；启动及切换端口时只读检查各 Agent 的 MCP 地址。详见 [Agent 接入说明](docs/agent-integration.md)。
+MCP 客户端现提供精简后的 **11 个按功能聚合的工具**（同时在服务端完全兼容旧版细分工具名）：`search_logs` 原生调用 GUI 搜索，`frame_script` 读取、试解析并应用串口脚本，`model_3d` 全生命周期操作 3D 视图，`openocd_inspect` / `openocd_control` / `openocd_rtt` 完整接管 OpenOCD 硬件操作与跨平台脚本导出。写入需要 AI 控制权限和最新 revision，不覆盖 GUI 未保存内容。安装器默认勾选检测到的 Agent skill，也可在设置 → AI / MCP → Agent 接入 → 配置 skill 中随时安装或更新；启动及切换端口时只读检查各 Agent 的 MCP 地址。详见 [Agent 接入说明](docs/agent-integration.md)。
 
 通过 MCP 修改脚本时，也要把匹配当前协议的 HEX `sample_chunks` 传给 `set_frame_script`，同步更新 GUI 试解析输入；先离线验证，未保存的样本受覆盖保护。脚本编辑器统一使用 skill/指南流程，移除了单独的 AI 提示词窗口。
 
@@ -227,21 +227,23 @@ V1 `opencode.json` / `opencode.jsonc` 可合并以下条目：
 
 当前提供 **25 个客户端适配入口**与 **16 个 skill 安装目标**，涵盖 Cursor、VS Code / Copilot、Cline、Kilo、Kiro、Qoder、Zed、Antigravity、Qwen Code 等。设置页可搜索，也可用 `SerialWorkbenchCLI agents` 查看；Antigravity 桌面端、IDE 和 CLI 的 MCP 与 Skill 统一使用 `~/.gemini/config/`。每个入口可导出配置，路径尚未确认或依版本变化的客户端通过导入接入。其他兼容 MCP 的客户端使用 `export-agent generic`。详见[格式与路径说明](docs/agent-integration.md)。
 
-### AI 可以做什么
+### AI 可以做什么（11 个精简 MCP 工具）
 
 | 目标 | MCP 工具 |
 | --- | --- |
-| 发现会话与端口 | `get_status`、`list_connections`、`list_serial_ports` |
-| 读取设备原始输出 | 用 `read_events` 和准确的 `channel_id` 读取指定连接 |
-| 查看解析结果 | `read_waveform`、`read_structured`、`read_script_results` |
-| 搜索界面显示内容 | `list_search_views`、`search_logs`，与 GUI 共用大小写、全词、正则和逻辑开关 |
-| 读取或试解析串口脚本 | `get_frame_script`、`validate_frame_script`，离线试解析不改变正在使用的脚本 |
-| 应用串口脚本 | `set_frame_script`，需要 AI 控制权限和最新 revision，保护 GUI 未保存的编辑 |
-| 导入 / 设置共享 3D 页面 | `open_model_view`、`configure_model_view`，导入本机 STL / OBJ / PLY，设置数据绑定、颜色、位置和视角；需要 AI 控制权限 |
-| 分析 / 截图 3D 模型 | `list_model_views`、`get_model_state`、`capture_model_view`，读取矩阵、边界、采用帧序号，并返回原生 MCP PNG 图片 |
-| 模型配置与 Agent 交接 | `export_model_configuration`、`import_model_configuration`，与 GUI 共用版本化 JSON，包含绑定、字段说明和示例帧；导入遵守写权限及最新 revision，不自动连接硬件 |
-| 了解使用流程与脚本语法 | `read_usage_guide` |
-| 发送数据或管理连接 | `send_data`、`open_connection`、`close_connection`，需要开启 AI 控制权限 |
+| 了解使用流程、脚本、3D 与 OpenOCD 指南 | `read_usage_guide`（`overview`、`frame_script`、`cli`、`model3d`、`agents`、`openocd`） |
+| 发现会话、权限与串口列表 | `get_status`（传入 `include_ports=true` 同时枚举串口） |
+| 打开或关闭连接 | `manage_connection`（`action=open\|close`），需要 AI 控制权限 |
+| 发送数据或命令 | `send_data`，需要 AI 控制权限 |
+| 读取原始输出、波形、JSON/XML 或脚本结果 | `read_channel`（指定 `channel_id` 与 `kind=events\|waveform\|structured\|script_results`），独立游标 |
+| 列出或搜索界面显示内容 | `search_logs`（`action=list_views\|search`），与 GUI 共用大小写、全词、正则和逻辑开关 |
+| 读取、离线验证或部署串口 C 风格脚本 | `frame_script`（`action=get\|validate\|set`），`set` 需要 AI 控制权限与最新 revision |
+| 3D 模型全生命周期与 PNG 截图 | `model_3d`（`action=list\|open\|state\|configure\|capture\|export\|import`） |
+| 只读检查 OpenOCD 与预览跨平台脚本 | `openocd_inspect`（`action=list_views\|list_configs\|state\|preview\|export_config\|preview_scripts`） |
+| 完整接管 OpenOCD 与导出 7 文件脚本包 | `openocd_control`（`action=create\|close\|configure\|import_config\|start\|cancel\|export_scripts`），支持全部 13 种操作（含持久 GDB/Telnet/Tcl `server`、`erase`、`read`、`verify`、`probe`、`custom`、`rtt`），需开启 OpenOCD 访问与 AI 控制权限 |
+| 读取或搜索 OpenOCD RTT 日志 | `openocd_rtt`（`action=read\|search`），独立游标与 GUI 同步搜索 |
+
+服务端继续兼容所有旧版细分工具名。
 
 可以这样向 AI 提问：
 

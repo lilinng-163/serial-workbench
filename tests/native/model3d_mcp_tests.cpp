@@ -227,6 +227,50 @@ private slots:
         QCOMPARE(window.active->searchViewId, opened["view_id"].toString());
         QTRY_VERIFY(!get(mcp, window.active->searchViewId)["loading"].toBool());
     }
+
+    void streamlinedModel3dActions()
+    {
+        sw::Engine engine;
+        sw::McpServer mcp(&engine);
+        sw::Window window(&engine, &mcp, directory.filePath("streamlined-3d.json"));
+        engine.allowControl = true;
+        const auto opened = mcp.call("model_3d", {{"action", "open"}, {"file_path", mesh()}}).toObject();
+        const auto id = opened["view_id"].toString();
+        QVERIFY(!id.isEmpty());
+        QTRY_VERIFY(!mcp.call("model_3d", {{"action", "state"}, {"view_id", id}}).toObject()["loading"].toBool());
+        QCOMPARE(mcp.call("model_3d", {{"action", "list"}}).toObject()["views"].toArray().size(), 1);
+        const auto state = mcp.call("model_3d", {{"action", "state"}, {"view_id", id}}).toObject();
+        const auto configured = mcp.call("model_3d", {{"action", "configure"}, {"view_id", id},
+            {"expected_revision", state["revision"]}, {"settings", QJsonObject {{"scale", 2}}}}).toObject();
+        QCOMPARE(configured["settings"].toObject()["scale"].toDouble(), 2.0);
+        const auto exported = mcp.call("model_3d", {{"action", "export"}, {"view_id", id}}).toObject();
+        QCOMPARE(exported["format"].toString(), QString("serial-workbench.model3d"));
+        mcp.call("model_3d", {{"action", "import"}, {"view_id", id},
+            {"expected_revision", configured["revision"]}, {"configuration", exported}});
+        if (QGuiApplication::platformName() != "offscreen")
+        {
+            QVERIFY(mcp.start(0));
+            mcp.sessions["m3d"] = "test";
+            QNetworkAccessManager network;
+            QNetworkRequest http(QUrl(mcp.url()));
+            http.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
+            http.setRawHeader("Mcp-Session-Id", "m3d");
+            const QJsonObject rpc {{"jsonrpc", "2.0"}, {"id", 2}, {"method", "tools/call"},
+                {"params", QJsonObject {{"name", "model_3d"},
+                    {"arguments", QJsonObject {{"action", "capture"}, {"view_id", id}, {"max_size", 512}}}}}};
+            auto reply = network.post(http, QJsonDocument(rpc).toJson(QJsonDocument::Compact));
+            QSignalSpy done(reply, &QNetworkReply::finished);
+            QVERIFY(done.wait(3000));
+            const auto result = QJsonDocument::fromJson(reply->readAll()).object()["result"].toObject();
+            QVERIFY(!result["isError"].toBool());
+            const auto content = result["content"].toArray();
+            QVERIFY(content.size() >= 2);
+            QCOMPARE(content[0].toObject()["type"].toString(), QString("image"));
+            QCOMPARE(content[0].toObject()["mimeType"].toString(), QString("image/png"));
+            QVERIFY(!content[0].toObject()["data"].toString().isEmpty());
+            reply->deleteLater();
+        }
+    }
 };
 
 QTEST_MAIN(ModelMcpTests)

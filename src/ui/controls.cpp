@@ -476,7 +476,7 @@ QString Theme::stylesheet() const
         QLabel#senderLabel { color: $muted; font-size: 13px; }
         QLabel#connectionHint { color: $muted; padding: 10px 0 0 0; border-top: 1px solid $line; }
         QLineEdit, QComboBox, QAbstractSpinBox { background: $panel; border: 1px solid $line; border-radius: 8px; padding: 6px 10px; min-height: 24px; selection-background-color: $selectbg; selection-color: $selectfg; }
-        QLineEdit QToolButton { background: transparent; border: none; padding: 0; margin: 0 4px 3px 0; }
+        QLineEdit QToolButton { background: transparent; border: none; padding: 0; margin: 0 2px 0 0; min-height: 0; min-width: 0; }
         QLineEdit:hover, QComboBox:hover, QAbstractSpinBox:hover { border-color: $edge; }
         QLineEdit:focus, QComboBox:focus, QAbstractSpinBox:focus { border-color: $stroke; }
         QComboBox#protocolSelector { padding: 8px 28px 8px 10px; }

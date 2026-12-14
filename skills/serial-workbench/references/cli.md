@@ -38,7 +38,7 @@
 
 ```powershell
 .\SerialWorkbenchCLI.exe call search_logs --args-file search.json
-.\SerialWorkbenchCLI.exe call validate_frame_script --args-file parser-test.json
+.\SerialWorkbenchCLI.exe call frame_script --args-file parser-test.json
 .\SerialWorkbenchCLI.exe agents
 .\SerialWorkbenchCLI.exe export-agent cursor
 .\SerialWorkbenchCLI.exe export-agent generic

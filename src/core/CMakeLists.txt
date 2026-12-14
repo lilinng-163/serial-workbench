@@ -20,6 +20,7 @@ add_library(workbench_core STATIC
     openocd_rtt_search.cpp
     openocd.cpp
     openocd.h
+    openocd_scripts.cpp
     openocd_workspace.cpp
 )
 workbench_configure_target(workbench_core)
