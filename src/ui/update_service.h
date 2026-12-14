@@ -63,6 +63,9 @@ private:
     QNetworkAccessManager network;
     QNetworkAccessManager *networkClient;
     QPointer<QNetworkReply> checkReply;
+    QTimer checkRetryTimer;
+    int checkRetryAttempt = 0;
+    bool checkAborted = false;
     QPointer<QNetworkReply> historyReply;
     QList<UpdateRelease> history;
     QPointer<QNetworkReply> installerReply;
@@ -73,6 +76,7 @@ private:
     QString downloadedPath;
 
     void startCheck(bool mirror);
+    void retryCheck();
     void receiveChunk(QNetworkReply *reply);
     void finishDownload(QNetworkReply *reply);
 };

@@ -75,6 +75,8 @@ The installer includes the runtime libraries and MCP bridge. SSH uses the Window
 
 The Windows installer adds a direct Start menu app entry with the transparent logo, and migrates the older shortcut folder on upgrade.
 
+Startup update checks retry after 5, 15 and 60 seconds if both feeds fail, and opening the desktop window from an already-running background instance immediately checks for updates. Successful checks keep the normal six-hour interval.
+
 ## Quick start
 
 Select **快速上手** in the connection sidebar or press **F1** to open the in-app tutorial. You can launch a demo waveform without hardware.

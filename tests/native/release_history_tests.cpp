@@ -11,8 +11,8 @@ namespace
 class FixtureReply : public QNetworkReply
 {
 public:
-    FixtureReply(const QNetworkRequest &request, QByteArray bytes, int status, QObject *parent)
-        : QNetworkReply(parent), bytes(std::move(bytes))
+    FixtureReply(const QNetworkRequest &request, QByteArray bytes, int status, NetworkError error, QObject *parent)
+        : QNetworkReply(parent), bytes(std::move(bytes)), networkError(error)
     {
         setRequest(request);
         setUrl(request.url());
@@ -21,6 +21,7 @@ public:
         QTimer::singleShot(20, this, [this]
         {
             if (finished) { return; }
+            if (networkError != NoError) { setError(networkError, "Fixture network failure"); }
             emit readyRead();
             if (finished) { return; }
             finished = true;
@@ -55,6 +56,7 @@ protected:
 
 private:
     QByteArray bytes;
+    NetworkError networkError;
     qint64 offset = 0;
     bool finished = false;
 };
@@ -63,14 +65,22 @@ class FixtureNetwork : public QNetworkAccessManager
 {
 public:
     QByteArray response;
+    QList<QByteArray> responses;
     int status = 200;
+    QList<int> statuses;
+    QList<QNetworkReply::NetworkError> errors;
     QList<QUrl> requests;
+    QList<QNetworkRequest> requestDetails;
 
 protected:
     QNetworkReply *createRequest(Operation, const QNetworkRequest &request, QIODevice *) override
     {
         requests.append(request.url());
-        return new FixtureReply(request, response, status, this);
+        requestDetails.append(request);
+        const auto body = responses.isEmpty() ? response : responses.takeFirst();
+        const auto replyStatus = statuses.isEmpty() ? status : statuses.takeFirst();
+        const auto error = errors.isEmpty() ? QNetworkReply::NoError : errors.takeFirst();
+        return new FixtureReply(request, body, replyStatus, error, this);
     }
 };
 
@@ -92,6 +102,17 @@ QByteArray feed()
     return QJsonDocument(QJsonArray {release("99.99.991234"), release("99.98.991234"), release("99.97.991234")}).toJson();
 }
 
+QByteArray mirrorFeed(const QString &version)
+{
+    const auto asset = release(version)["assets"].toArray().first().toObject();
+    const auto name = asset["name"].toString();
+    return QJsonDocument(QJsonObject {
+        {"version", version}, {"filename", name},
+        {"url", "https://162.14.72.194/updates/" + name},
+        {"sha256", asset["digest"].toString().mid(7)}, {"size", asset["size"]}
+    }).toJson();
+}
+
 void capture(QWidget *widget, const QString &name)
 {
     const auto directory = qEnvironmentVariable("SW_HISTORY_CAPTURE_DIR");
@@ -111,6 +132,152 @@ private slots:
         QApplication::setFont(sw::Theme::interfaceFont());
         QCoreApplication::setApplicationVersion(sw::Version);
         sw::installWindowChrome();
+    }
+
+    void startupFailureRecoversWithoutReopening()
+    {
+        FixtureNetwork network;
+        network.errors = {QNetworkReply::HostNotFoundError, QNetworkReply::TimeoutError};
+        network.response = mirrorFeed("99.0.0");
+        sw::UpdateService service(nullptr, &network);
+        QSignalSpy available(&service, &sw::UpdateService::updateAvailable);
+
+        service.check();
+        service.check();
+        QCOMPARE(network.requests.size(), 1);
+        QTRY_COMPARE(network.requests.size(), 2);
+        auto retry = service.findChild<QTimer *>("updateRetryTimer");
+        QVERIFY(retry);
+        QTRY_VERIFY(retry->isActive());
+        QCOMPARE(retry->interval(), 5000);
+        QCOMPARE(available.size(), 0);
+
+        // Advance the scheduled retry; do not call check() or recreate the service.
+        retry->start(1);
+        QTRY_COMPARE(available.size(), 1);
+        QCOMPARE(network.requests.size(), 3);
+        QCOMPARE(service.latestRelease()->version, QString("99.0.0"));
+        QVERIFY(!retry->isActive());
+        QCOMPARE(network.requestDetails.last().attribute(QNetworkRequest::CacheLoadControlAttribute).toInt(),
+            int(QNetworkRequest::AlwaysNetwork));
+        QCOMPARE(network.requestDetails.last().rawHeader("Cache-Control"), QByteArray("no-cache"));
+    }
+
+    void mirrorTimeoutFallsBackToGithubAndRetries()
+    {
+        // Qt reports QNetworkReply::OperationCanceledError when setTransferTimeout
+        // expires; this must still fall back to GitHub and schedule retries.
+        FixtureNetwork network;
+        network.errors = {QNetworkReply::OperationCanceledError, QNetworkReply::OperationCanceledError};
+        network.response = mirrorFeed("99.1.0");
+        sw::UpdateService service(nullptr, &network);
+        QSignalSpy available(&service, &sw::UpdateService::updateAvailable);
+
+        service.check();
+        QTRY_COMPARE(network.requests.size(), 2);
+        QCOMPARE(network.requests.last().host(), QString("api.github.com"));
+        auto retry = service.findChild<QTimer *>("updateRetryTimer");
+        QVERIFY(retry);
+        QTRY_VERIFY(retry->isActive());
+        QCOMPARE(retry->interval(), 5000);
+
+        retry->start(1);
+        QTRY_COMPARE(available.size(), 1);
+        QCOMPARE(service.latestRelease()->version, QString("99.1.0"));
+        QVERIFY(!retry->isActive());
+    }
+
+    void startupFallbackAndCurrentVersionDoNotRetry()
+    {
+        FixtureNetwork network;
+        network.statuses = {503};
+        network.response = QJsonDocument(release("99.0.0")).toJson();
+        sw::UpdateService service(nullptr, &network);
+        QSignalSpy available(&service, &sw::UpdateService::updateAvailable);
+        service.check();
+        QTRY_COMPARE(available.size(), 1);
+        QCOMPARE(network.requests.size(), 2);
+        QCOMPARE(network.requests.last().host(), QString("api.github.com"));
+        auto retry = service.findChild<QTimer *>("updateRetryTimer");
+        QVERIFY(retry);
+        QVERIFY(!retry->isActive());
+
+        FixtureNetwork currentNetwork;
+        currentNetwork.response = mirrorFeed(sw::Version);
+        sw::UpdateService current(nullptr, &currentNetwork);
+        QSignalSpy currentAvailable(&current, &sw::UpdateService::updateAvailable);
+        current.check();
+        QTest::qWait(80);
+        QCOMPARE(currentNetwork.requests.size(), 1);
+        QCOMPARE(currentAvailable.size(), 0);
+        auto currentRetry = current.findChild<QTimer *>("updateRetryTimer");
+        QVERIFY(currentRetry);
+        QVERIFY(!currentRetry->isActive());
+    }
+
+    void backgroundHandoverRechecksForNewRelease()
+    {
+        // A background --headless instance may have checked before the new release
+        // was published; revealing the GUI via show triggers check() immediately.
+        FixtureNetwork network;
+        network.responses = {mirrorFeed(sw::Version), mirrorFeed("99.2.0")};
+        sw::UpdateService service(nullptr, &network);
+        QSignalSpy available(&service, &sw::UpdateService::updateAvailable);
+
+        service.check();
+        QTest::qWait(80);
+        QCOMPARE(network.requests.size(), 1);
+        QCOMPARE(available.size(), 0);
+
+        service.check();
+        QTRY_COMPARE(available.size(), 1);
+        QCOMPARE(network.requests.size(), 2);
+        QCOMPARE(service.latestRelease()->version, QString("99.2.0"));
+    }
+
+    void invalidFeedsRetryWithBoundedBackoff()
+    {
+        FixtureNetwork network;
+        network.response = "{}";
+        sw::UpdateService service(nullptr, &network);
+        service.check();
+        auto retry = service.findChild<QTimer *>("updateRetryTimer");
+        QVERIFY(retry);
+        int expectedRequests = 2;
+        for (const auto delay : {5000, 15000, 60000})
+        {
+            QTRY_COMPARE(network.requests.size(), expectedRequests);
+            QTRY_VERIFY(retry->isActive());
+            QCOMPARE(retry->interval(), delay);
+            retry->start(1);
+            expectedRequests += 2;
+        }
+        QTRY_COMPARE(network.requests.size(), expectedRequests);
+        QTest::qWait(80);
+        QVERIFY(!retry->isActive());
+
+        // A later regular check starts a new bounded cycle.
+        service.check();
+        QTRY_VERIFY(retry->isActive());
+        QCOMPARE(retry->interval(), 5000);
+    }
+
+    void downloadCancelsCheckWithoutStartingFallback()
+    {
+        FixtureNetwork network;
+        network.response = InstallerBytes;
+        sw::UpdateService service(nullptr, &network);
+        QSignalSpy ready(&service, &sw::UpdateService::downloadReady);
+        service.check();
+        QVERIFY(service.downloadRelease(service.recentReleases().first()));
+        // The aborted mirror request must not spawn a GitHub request mid-download.
+        QCOMPARE(network.requests.size(), 2);
+        QTest::qWait(80);
+        auto retry = service.findChild<QTimer *>("updateRetryTimer");
+        QVERIFY(retry);
+        QVERIFY(!retry->isActive());
+        QCOMPARE(network.requests.size(), 2);
+        QCOMPARE(ready.size(), 0);
     }
 
     void stableHistoryIsVerifiedSortedUniqueAndLimited()

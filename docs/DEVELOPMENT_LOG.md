@@ -1,5 +1,12 @@
 # 开发交接记录
 
+## 2026-12-14 — 修复首次打开软件不提示更新、退出重开才提示的问题
+
+- 从 `origin/main`（`af41029`）在工作树 `build/fix-fullscreen-close-worktree` 新建分支 `fix/update-first-open`。
+- **根因 1（后台实例接管未重新检查）**：IDE/Agent 的 MCP 桥预先拉起的 `SerialWorkbench.exe --headless` 仅在后台启动 2 秒时检查一次更新，若早于新版本发布或早于网络就绪则需等待 6 小时；用户首次打开桌面程序走单实例 `show` 接管时未重新检查，只有退出该后台进程后再第二次打开才会触发新进程的启动检查。现新增 `Window::checkForUpdates()` 并在单实例 `show` 命令中立即调用（停掉未到期的启动定时器、保留已下载完成按钮文案）。
+- **根因 2（启动检查失败/超时无重试与缓存）**：更新请求增加 `Cache-Control: no-cache`、`AlwaysNetwork` 与不写缓存；当镜像和 GitHub 均失败时按 5、15、60 秒有界重试，检查成功或已是最新版本则保持 6 小时间隔；并改用显式 `checkAborted` 区分下载主动取消与 Qt `setTransferTimeout` 产生的 `OperationCanceledError`，确保镜像超时能正常回退 GitHub 并重试。同步更新中英文 README。
+- 验证：Windows Release 构建通过；`release_history_tests` 14 通过 / 1 可选跳过（覆盖启动失败自动重试恢复、镜像超时回退 GitHub 并重试、后台接管二次检查发现新版本、5/15/60s 有界退避及下载取消不触发回退），`native_tests` 更新相关 5/5 通过；隔离部署包 `build/fix-fullscreen-close-worktree/dist/test-update-pkg` 通过 `smoke_cli.py` 5/5 全量集成（含后台启动与 `show` 接管）。未执行真实发版、推送或替换用户已安装程序。
+
 ## 2026-12-13 — v0.15.49 已发布至 GitHub 与网站
 
 - PR #23 合入最大化/全屏光标与标题栏按钮修复及 Windows Job Object 后台脱离修复，发行提交为 `403ed40a289467554a556a74c7fa2fd79cfdec83`，GitHub 标签 `v0.15.49` 已发布为 latest。安装包（17,219,240 字节，SHA-256 `6acf9023b458d2296e0fdfaa9dc8a5dcc3db63d4ef1a445691935561251f34e4`）、单文件 EXE（15,924,258 字节，SHA-256 `a879a4baba6c9bd374c949d4a34a35c046ca72d5e274d09df92cba43487b1059`）、便携 ZIP（22,327,175 字节，SHA-256 `fc26e9b22403d18b8493357400d7a17b1bbadd7c1f10301797f684f48410fef0`）和 `SHA256SUMS.txt` 的远端大小与摘要均与本地一致。

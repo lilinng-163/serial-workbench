@@ -212,6 +212,7 @@ int main(int argc, char *argv[])
                     if (window.isMinimized()) { window.showNormal(); }
                     else if (!window.isVisible()) { window.show(); }
                     window.checkAgentEndpoints();
+                    window.checkForUpdates();
                     window.raise();
                     window.activateWindow();
                     result["visible"] = true;
