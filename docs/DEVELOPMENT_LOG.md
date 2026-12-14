@@ -1,5 +1,12 @@
 # 开发交接记录
 
+## 2026-12-14 — v0.15.50 已发布至 GitHub 与网站
+
+- PR #25 合入首次打开更新检查修复、MCP 精简为 11 工具（全兼容旧工具名）、OpenOCD 全 13 操作 AI 接管与 7 文件跨平台脚本导出，以及 OpenOCD 下拉框未展开直搜与清除按钮居中修复；发行提交为 `416c5b63fb37eeb8500f91819799ded89229db46`，GitHub 标签 `v0.15.50` 已发布为 latest。安装包（`17,275,095` 字节，SHA-256 `8840a86220d18b5c5e9243d49afafa39e0019c14ae09d8fb2b826c764b2a2128`）、单文件 EXE（`15,971,353` 字节，SHA-256 `3d64852993ca08469c54d19658d275adc88e4fcc37b076212901f6dc3222640a`）、便携 ZIP（`22,389,723` 字节，SHA-256 `fb8d13df64fed5cf0b34f7f24c3d4807f2d894a61f072388e5c4becfe7bb508b`）和 `SHA256SUMS.txt` 的远端大小与摘要均与本地一致。
+- 正式部署包 `dist/SerialWorkbench-0.15.50` 已通过 `release_history_tests`（14/14，1 项在线下载跳过）、`smoke_cli.py`（5/5）、`smoke_openocd.py`（含脚本预览/导出与 RTT HTTP/STDIO）与 `smoke_native.py`（4/4）；本轮未接真实硬件探针执行实机烧录，也未覆盖本机 `E:\SerialWorkbench`。
+- 通过 Serial Workbench MCP（`http://127.0.0.1:11627/mcp`）连接 `t_ecs` 从本机手动上传安装包至官网更新镜像（`server_network_download: false`），并更新官网页面与 `/updates/latest.json`。网站版本切换至 `releases/20261214-manual-0-15-50-cef5ed24`（保留上一版 `releases/20261213-manual-0-15-49-0e3910c3` 供回退）；公网 HTTPS 完整下载核验为 `17,275,095` 字节、SHA-256 `8840a86220d18b5c5e9243d49afafa39e0019c14ae09d8fb2b826c764b2a2128`，与 GitHub 完全一致。
+- 发行文件位于 `dist/releases/0.15.50`，公网同步与核验记录位于 `dist/website-sync/0.15.50`。
+
 ## 2026-12-14 — 精简 MCP 工具至 11 个、扩展 OpenOCD 全能力接管与跨平台脚本导出
 
 - 基于 `fix/update-first-open`（`589ab8b`）在工作树 `build/fix-fullscreen-close-worktree` 新建分支 `feat/mcp-streamline-openocd`。
