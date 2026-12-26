@@ -12,8 +12,25 @@ class SignalMark final : public QWidget
 public:
     explicit SignalMark(Window *owner) : window(owner)
     {
-        setFixedHeight(84);
+        setFixedHeight(80);
+        settle.setDuration(820);
+        settle.setEasingCurve(QEasingCurve::OutCubic);
+        settle.setStartValue(0.0);
+        settle.setEndValue(1.0);
+        connect(&settle, &QVariantAnimation::valueChanged, this, qOverload<>(&QWidget::update));
         setAttribute(Qt::WA_TransparentForMouseEvents);
+    }
+
+    void showEvent(QShowEvent *event) override
+    {
+        QWidget::showEvent(event);
+        if (QApplication::isEffectEnabled(Qt::UI_General)) { settle.start(); }
+    }
+
+    void hideEvent(QHideEvent *event) override
+    {
+        settle.stop();
+        QWidget::hideEvent(event);
     }
 
     void paintEvent(QPaintEvent *) override
@@ -21,7 +38,9 @@ public:
         QPainter painter(this);
         painter.setRenderHint(QPainter::Antialiasing);
         const auto &theme = window->theme;
-        const double radius = qMin(165.0, width() * 0.42);
+        const double phase = settle.state() == QAbstractAnimation::Running
+            ? 1.0 - settle.currentValue().toReal() : 0.0;
+        const double radius = qMin(152.0, width() * 0.42) * (1.0 - phase * 0.18);
         painter.translate(width() / 2.0, height() / 2.0);
         QLinearGradient color(-radius, 0, radius, 0);
         QColor fade = theme.accentText;
@@ -36,7 +55,8 @@ public:
             for (int step = -180; step <= 180; ++step)
             {
                 const auto x = step / 180.0;
-                const double y = 33 * std::exp(-5 * x * x) * std::sin(10 * x + i * 0.13)
+                const double y = (31 - 16 * phase) * std::exp(-5 * x * x)
+                    * std::sin(10 * x + i * 0.13 + phase * 2.3)
                     * std::cos(2.4 * x - i * 0.065);
                 if (step == -180) { wave.moveTo(radius * x, y); }
                 else { wave.lineTo(radius * x, y); }
@@ -47,6 +67,7 @@ public:
         }
     }
 private:
+    QVariantAnimation settle;
     Window *window;
 };
 
@@ -88,9 +109,9 @@ public:
         auto panel = new QFrame();
         panel->setObjectName("connectComposer");
         auto shadow = new QGraphicsDropShadowEffect(panel);
-        shadow->setBlurRadius(32);
-        shadow->setOffset(0, 5);
-        shadow->setColor(QColor(0, 0, 0, 23));
+        shadow->setBlurRadius(26);
+        shadow->setOffset(0, 4);
+        shadow->setColor(QColor(0, 0, 0, 16));
         panel->setGraphicsEffect(shadow);
         auto box = new QVBoxLayout(panel);
         box->setContentsMargins(16, 14, 16, 14);
@@ -310,6 +331,7 @@ void showStartPage(Window *window)
     if (!start) { return; }
     window->setProperty("showStart", true);
     window->setProperty("startChannel", window->active && window->active->channel ? window->active->channel->id : QString());
+    window->parameterMotion.stop();
     window->workspace->hide();
     window->parameterToggle->setChecked(false);
     window->statusBar()->hide();
@@ -346,12 +368,15 @@ void resizeNavigation(Window *window)
     auto rail = window->rail;
     const bool compact = window->width() < 960;
     rail->setVisible(!compact || !window->navigationCollapsed);
-    const bool wide = !compact && !window->navigationCollapsed;
-    rail->setFixedWidth(wide ? 232 : 54);
+    const bool moving = !compact && window->navigationMotion.state() == QAbstractAnimation::Running;
+    const qreal amount = moving ? window->navigationMotion.currentValue().toReal()
+                                : (!compact && !window->navigationCollapsed ? 1.0 : 0.0);
+    const bool wide = amount > 0.0;
+    rail->setFixedWidth(54 + qRound(178 * amount));
     for (auto item : rail->findChildren<IconButton *>())
     {
-        item->setFixedWidth(wide ? 212 : 36);
-        if (item->objectName() == "navBrand") { item->setFixedHeight(wide ? 50 : 36); }
+        item->setFixedWidth(36 + qRound(176 * amount));
+        if (item->objectName() == "navBrand") { item->setFixedHeight(36 + qRound(14 * amount)); }
         if (item->objectName() == "navAI" || item->objectName() == "navCreate")
         {
             item->setVisible(window->height() >= 540);
@@ -360,8 +385,16 @@ void resizeNavigation(Window *window)
     for (auto caption : rail->findChildren<QLabel *>("navCaption"))
     {
         caption->setVisible(wide && window->height() >= 660);
+        caption->setFixedHeight(qRound(40 * amount));
     }
-    rail->findChild<QListWidget *>("navSessions")->setVisible(wide && window->height() >= 660);
+    auto sessions = rail->findChild<QListWidget *>("navSessions");
+    sessions->setVisible(wide && window->height() >= 660);
+    const qreal opacity = qBound(0.0, (amount - 0.45) / 0.55, 1.0);
+    for (auto effect : rail->findChildren<QGraphicsOpacityEffect *>("navigationFade"))
+    {
+        effect->setEnabled(moving);
+        effect->setOpacity(opacity);
+    }
 }
 
 void installStartPage(Window *window)
@@ -370,6 +403,15 @@ void installStartPage(Window *window)
     start->hide();
     window->centralWidget()->layout()->addWidget(start);
     auto sessions = window->rail->findChild<QListWidget *>("navSessions");
+    auto addFade = [](QWidget *widget)
+    {
+        auto fade = new QGraphicsOpacityEffect(widget);
+        fade->setObjectName("navigationFade");
+        fade->setEnabled(false);
+        widget->setGraphicsEffect(fade);
+    };
+    addFade(sessions);
+    for (auto caption : window->rail->findChildren<QLabel *>("navCaption")) { addFade(caption); }
     auto select = [window](QListWidgetItem *item)
     {
         auto target = item->data(Qt::UserRole).value<QObject *>();

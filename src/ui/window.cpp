@@ -1737,13 +1737,69 @@ public:
     }
 };
 
+// Only animate explicit toggles. Resizing and page changes settle immediately.
+static void movePanel(QVariantAnimation &motion, bool opening)
+{
+    motion.setDirection(opening ? QAbstractAnimation::Forward : QAbstractAnimation::Backward);
+    if (motion.state() == QAbstractAnimation::Stopped && QApplication::isEffectEnabled(Qt::UI_General))
+    {
+        motion.start();
+    }
+}
+
+class ParameterShade final : public QWidget
+{
+public:
+    explicit ParameterShade(Window *owner, QWidget *parent) : QWidget(parent), window(owner)
+    {
+        setObjectName("parameterShade");
+        hide();
+    }
+
+    void reveal(const QRect &area, const QRect &navigation, qreal fraction)
+    {
+        setGeometry(area);
+        QPainterPath cutout;
+        cutout.addRoundedRect(navigation.translated(-area.topLeft()), 10, 10);
+        setMask(QRegion(rect()).subtracted(QRegion(cutout.toFillPolygon().toPolygon())));
+        opacity = fraction;
+        show();
+        raise();
+        update();
+    }
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter painter(this);
+        painter.setOpacity(opacity);
+        painter.fillRect(rect(), QColor(10, 16, 26, window->theme.dark ? 90 : 34));
+        QLinearGradient edge(width() - 18, 0, width(), 0);
+        edge.setColorAt(0, QColor(0, 0, 0, 0));
+        edge.setColorAt(1, QColor(0, 0, 0, 24));
+        painter.fillRect(rect(), edge);
+    }
+
+    void mousePressEvent(QMouseEvent *event) override
+    {
+        event->accept();
+        if (event->button() == Qt::LeftButton) { window->parameterToggle->setChecked(false); }
+    }
+
+private:
+    Window *window;
+    qreal opacity = 0;
+};
+
 // Keep the close action accessible even when the form is taller than the window.
 class ParameterScroll final : public QScrollArea
 {
 public:
     IconButton *closeButton = new IconButton("close", "关闭连接参数");
 
-    ParameterScroll()
+    ParameterShade *shade;
+
+    explicit ParameterScroll(ParameterShade *shade) : shade(shade)
     {
         setViewportMargins(0, headerHeight, 0, 0);
         auto titleRow = new QHBoxLayout(header);
@@ -1957,11 +2013,24 @@ Window::Window(Engine *owner, McpServer *service, const QString &path, Window *m
     parameterToggle = new IconButton("plug", "连接参数");
     parameterToggle->setObjectName("sessionOptions");
     parameterToggle->setCheckable(true);
-    connect(parameterToggle, &QAbstractButton::toggled, this, &Window::arrangeParameters);
+    for (auto motion : {&navigationMotion, &parameterMotion})
+    {
+        motion->setDuration(190);
+        motion->setEasingCurve(QEasingCurve::InOutCubic);
+        motion->setStartValue(0.0);
+        motion->setEndValue(1.0);
+        connect(motion, &QVariantAnimation::valueChanged, this, &Window::arrangeParameters);
+        connect(motion, &QVariantAnimation::finished, this, &Window::arrangeParameters);
+    }
+    connect(parameterToggle, &QAbstractButton::toggled, this, [this](bool open)
+    {
+        if (parameterToggle->isVisible() && !onStartPage(this)) { movePanel(parameterMotion, open); }
+        arrangeParameters();
+    });
     auto side = new QVBoxLayout(sidebar);
     side->setContentsMargins(16, 12, 22, 16);
     side->setSpacing(8);
-    auto sideScroll = new ParameterScroll();
+    auto sideScroll = new ParameterScroll(new ParameterShade(this, root));
     connect(sideScroll->closeButton, &QAbstractButton::clicked, this, [this]
     {
         parameterToggle->setChecked(false);
@@ -2977,6 +3046,7 @@ void Window::adjustTabs()
 void Window::toggleNavigation()
 {
     navigationCollapsed = !navigationCollapsed;
+    if (width() >= 960) { movePanel(navigationMotion, !navigationCollapsed); }
     arrangeParameters();
 }
 
@@ -3003,6 +3073,8 @@ void Window::activate(int index)
     }
     if (active != pane)
     {
+        const QSignalBlocker blocker(parameterToggle);
+        parameterMotion.stop();
         parameterToggle->setChecked(false);
         leaveStartPage(this);
     }
@@ -3967,6 +4039,8 @@ void Window::saveSettings()
 void Window::resizeEvent(QResizeEvent *event)
 {
     QMainWindow::resizeEvent(event);
+    navigationMotion.stop();
+    parameterMotion.stop();
     QTimer::singleShot(0, this, &Window::adjustTabs);
     QTimer::singleShot(0, this, &Window::arrangeParameters);
     positionAiToast();
@@ -3979,6 +4053,7 @@ void Window::resizeParameters(int width)
     for (auto host : rootWindow()->hosts)
     {
         if (!host) { continue; }
+        host->parameterMotion.stop();
         host->parameterWidth = preferred;
         host->arrangeParameters();
     }
@@ -3986,7 +4061,7 @@ void Window::resizeParameters(int width)
 
 void Window::arrangeParameters()
 {
-    auto scroll = findChild<QScrollArea *>("parameterScroll");
+    auto scroll = static_cast<ParameterScroll *>(findChild<QScrollArea *>("parameterScroll"));
     if (!scroll || !centralWidget())
     {
         return;
@@ -4009,35 +4084,55 @@ void Window::arrangeParameters()
             item->setVisible(height() >= 460);
         }
     }
-    const bool floating = body->indexOf(scroll) < 0;
-    if (narrow && !floating)
+    const bool moving = parameterMotion.state() == QAbstractAnimation::Running;
+    const bool show = active && !active->isInstrument() && !onStartPage(this)
+        && (parameterToggle->isChecked() || moving);
+    const int maximum = qMax(220, available - 10 - (narrow ? 54 : reserve));
+    const int visibleWidth = qBound(220, parameterWidth, maximum);
+    const int reveal = moving ? qRound((visibleWidth + 10) * parameterMotion.currentValue().toReal())
+                              : visibleWidth + 10;
+
+    // Slide the full-size form under the window edge. Only the workspace
+    // changes width, so labels and inputs never squeeze during the transition.
+    const bool floating = narrow || moving;
+    if (floating && body->indexOf(scroll) >= 0)
     {
         body->removeWidget(scroll);
         body->removeWidget(parameterGrip);
     }
-    else if (!narrow && floating)
+    else if (!floating && body->indexOf(scroll) < 0)
     {
         const int index = body->indexOf(workspace) + 1;
         body->insertWidget(index, parameterGrip);
         body->insertWidget(index + 1, scroll);
     }
-    const bool show = active && !active->isInstrument() && !onStartPage(this) && parameterToggle->isChecked();
-    const int maximum = qMax(220, available - 10 - (narrow ? 54 : reserve));
-    const int visibleWidth = qBound(220, parameterWidth, maximum);
+    body->setContentsMargins(0, 0, show && moving && !narrow ? reveal : 0, 0);
     scroll->setFixedWidth(visibleWidth);
     parameterGrip->setVisible(show);
     scroll->setVisible(show);
+    body->activate();
     if (narrow && show)
     {
-        const int left = centralWidget()->width() - visibleWidth;
-        scroll->setGeometry(left, 0, visibleWidth, centralWidget()->height());
-        parameterGrip->setGeometry(left - 10, 0, 10, centralWidget()->height());
+        auto nav = tabHeader->findChild<IconButton *>("workspaceNavigation");
+        const int start = centralWidget()->width() - available;
+        const QRect area(start, 0, available - reveal + 10, centralWidget()->height());
+        const QRect navigation(nav->mapTo(centralWidget(), QPoint()), nav->size());
+        scroll->shade->reveal(area, navigation, qreal(reveal) / (visibleWidth + 10));
+    }
+    else
+    {
+        scroll->shade->hide();
+    }
+    if (floating && show)
+    {
+        const int left = centralWidget()->width() - reveal;
+        scroll->setGeometry(left + 10, 0, visibleWidth, centralWidget()->height());
+        parameterGrip->setGeometry(left, 0, 10, centralWidget()->height());
         scroll->raise();
         parameterGrip->raise();
     }
     status->setMaximumWidth(qMax(80, width() - (narrow ? 70 : 210)));
     mcpStatus->setVisible(!narrow);
-    body->activate();
     QTimer::singleShot(0, this, &Window::adjustTabs);
 }
 

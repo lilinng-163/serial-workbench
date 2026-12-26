@@ -2218,8 +2218,8 @@ private slots:
                 QCOMPARE(terminalMetrics.horizontalAdvance(QChar(character)), cell);
             }
         }
-        QVERIFY(pane->newline->itemText(3).contains("\\r\\n"));
-        QVERIFY(pane->newline->itemText(3).contains("CRLF"));
+        QVERIFY(pane->newline->itemData(3, Qt::ToolTipRole).toString().contains("\\r\\n"));
+        QCOMPARE(pane->newline->itemText(3), QString("CRLF"));
 
         available = {QJsonObject {{"port", "COM44"}, {"description", "Test device"}}};
         window.portProvider = [&available] { return available; };
@@ -2905,7 +2905,7 @@ private slots:
             auto grip = window.parameterGrip;
             QVERIFY(scroll && grip);
             window.parameterToggle->click();
-            QCoreApplication::processEvents();
+            QTRY_COMPARE(window.parameterMotion.state(), QAbstractAnimation::Stopped);
             QVERIFY(grip->isVisible());
             QCOMPARE(scroll->width(), 246);
             const int workspaceWidth = window.stack->width();
@@ -2922,7 +2922,7 @@ private slots:
             QVERIFY(window.sidebar->width() <= scroll->viewport()->width());
             QVERIFY(window.port->width() > 214);
             window.parameterToggle->setChecked(false);
-            QVERIFY(!grip->isVisible());
+            QTRY_VERIFY(!grip->isVisible());
             window.parameterToggle->setChecked(true);
             QVERIFY(grip->isVisible());
             QCOMPARE(scroll->width(), 366);

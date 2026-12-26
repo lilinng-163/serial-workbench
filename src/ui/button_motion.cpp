@@ -29,7 +29,9 @@ protected:
         const QRectF outline = QRectF(rect()).adjusted(1.5, 1.5, -1.5, -1.5);
         auto color = motionTheme.text;
         if (source->parentWidget() && source->parentWidget()->objectName() == "rail")
-        { color = QColor("#d7dfc4"); }
+        {
+            color = motionTheme.accentText;
+        }
         color.setAlpha(200);
         QPainter painter(this);
         painter.setRenderHint(QPainter::Antialiasing);
@@ -360,16 +362,23 @@ void ButtonMotion::paintEvent(QPaintEvent *)
     painter.setRenderHint(QPainter::Antialiasing);
     // Feedback stays inside the control and never changes its outline or size.
     const QRectF bounds = QRectF(rect()).adjusted(1, 1, -1, -1);
-    const qreal radius = qMin(6.0, bounds.height() / 3.0);
+    const bool navigation = button->objectName() == "sessionOptions"
+        || (button->parentWidget() && button->parentWidget()->objectName() == "rail");
+    const bool pill = button->objectName() == "startConnect" || button->objectName() == "startShortcut";
+    const qreal radius = pill ? bounds.height() / 2 : navigation ? 9.0 : qMin(7.0, bounds.height() / 3.0);
     const bool filled = button->objectName() == "primary" || button->objectName() == "addSerialControl"
         || button->objectName() == "serialMonitorSend";
     auto fill = filled ? QColor(Qt::white) : motionTheme.accent;
     fill.setAlpha(qRound(emphasis * (filled ? 16 : 18)));
     auto edge = motionTheme.accent;
     edge.setAlpha(qRound(checkedProgress * 55));
-    painter.setBrush(fill);
-    painter.setPen(QPen(edge, keyboardFocus ? 1.5 : 1.0));
-    painter.drawRoundedRect(bounds, radius, radius);
+    // Navigation paints its own selection. Avoid overlaying a second outline.
+    if (!navigation)
+    {
+        painter.setBrush(fill);
+        painter.setPen(QPen(edge, keyboardFocus ? 1.5 : 1.0));
+        painter.drawRoundedRect(bounds, radius, radius);
+    }
     if (pressProgress > 0.001)
     {
         auto pressure = filled ? QColor(Qt::black) : motionTheme.accent;

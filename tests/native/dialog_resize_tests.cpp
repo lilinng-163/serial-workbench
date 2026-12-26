@@ -130,7 +130,7 @@ private slots:
         QTest::qWait(120);
         capture(&window, "receive-parameters");
         nav->click();
-        QCOMPARE(window.rail->width(), 54);
+        QTRY_COMPARE(window.rail->width(), 54);
         QVERIFY(panel->isVisible());
         window.resize(480, 640);
         QTRY_VERIFY(window.rail->isHidden() && nav->isVisible());
@@ -141,12 +141,19 @@ private slots:
         QVERIFY(window.workspace->geometry().intersects(panel->geometry()));
         QTest::qWait(120);
         capture(&window, "receive-overlay");
+        auto shade = window.findChild<QWidget *>("parameterShade");
+        QVERIFY(shade && shade->isVisible());
+        QVERIFY(!shade->mask().contains(nav->mapToGlobal(nav->rect().center()) - shade->mapToGlobal(QPoint())));
+        QTest::mouseClick(shade, Qt::LeftButton);
+        QTRY_VERIFY(panel->isHidden() && shade->isHidden());
+        window.parameterToggle->click();
+        QTRY_COMPARE(window.parameterMotion.state(), QAbstractAnimation::Stopped);
         panel->verticalScrollBar()->setValue(panel->verticalScrollBar()->maximum());
         window.resizeParameters(700);
         QTRY_VERIFY(panel->x() > nav->mapTo(window.centralWidget(), nav->rect().topRight()).x());
         QVERIFY(panel->rect().contains(close->mapTo(panel, close->rect().center())));
         QTest::mouseClick(close, Qt::LeftButton);
-        QVERIFY(panel->isHidden());
+        QTRY_VERIFY(panel->isHidden());
         QTest::mouseClick(window.parameterToggle, Qt::LeftButton);
         QVERIFY(panel->isVisible());
         window.activate(window.tabs->currentIndex());
@@ -160,7 +167,52 @@ private slots:
         QVERIFY(window.workspace->isVisible() && panel->isHidden());
         QCOMPARE(window.rail->width(), 54);
         nav->click();
-        QVERIFY(window.rail->width() > 200 && panel->isHidden());
+        QTRY_VERIFY(window.rail->width() == 232 && panel->isHidden());
+    }
+
+    void panelMotionReversesAndSettles()
+    {
+        QTemporaryDir directory;
+        sw::Engine engine;
+        sw::McpServer mcp(&engine);
+        sw::Window window(&engine, &mcp, directory.filePath("motion.json"));
+        window.resize(1320, 840);
+        window.show();
+        QTest::qWait(100);
+        const bool effects = QApplication::isEffectEnabled(Qt::UI_General);
+        auto restore = qScopeGuard([effects] { QApplication::setEffectEnabled(Qt::UI_General, effects); });
+        QApplication::setEffectEnabled(Qt::UI_General, true);
+        auto panel = window.findChild<QScrollArea *>("parameterScroll");
+        QVERIFY(panel);
+        window.toggleNavigation();
+        window.navigationMotion.setCurrentTime(95);
+        const int halfway = window.rail->width();
+        QVERIFY(halfway > 54 && halfway < 232);
+        window.toggleNavigation();
+        QCOMPARE(window.rail->width(), halfway);
+        QTRY_COMPARE(window.rail->width(), 232);
+
+        window.parameterToggle->click();
+        window.parameterMotion.setCurrentTime(95);
+        const int partial = panel->x();
+        QVERIFY(partial > window.centralWidget()->width() - window.parameterWidth);
+        QVERIFY(partial < window.centralWidget()->width());
+        QCOMPARE(panel->width(), window.parameterWidth);
+        window.parameterToggle->click();
+        QCOMPARE(panel->x(), partial);
+        QTRY_VERIFY(panel->isHidden());
+        QCOMPARE(window.centralWidget()->layout()->contentsMargins().right(), 0);
+
+        window.parameterToggle->click();
+        window.parameterMotion.setCurrentTime(70);
+        sw::showStartPage(&window);
+        QVERIFY(panel->isHidden());
+        QCOMPARE(window.parameterMotion.state(), QAbstractAnimation::Stopped);
+        QCOMPARE(window.centralWidget()->layout()->contentsMargins().right(), 0);
+        QApplication::setEffectEnabled(Qt::UI_General, false);
+        window.toggleNavigation();
+        QCOMPARE(window.rail->width(), 54);
+        QCOMPARE(window.navigationMotion.state(), QAbstractAnimation::Stopped);
     }
 
     void settingsAllPagesAndRestore()

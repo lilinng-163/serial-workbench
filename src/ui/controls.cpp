@@ -453,13 +453,14 @@ QString Theme::stylesheet() const
         QLabel#agentTitle { font-size: 14px; font-weight: 600; }
         QLabel#agentLogo { background: transparent; border: none; }
         QFrame#sidebar, QScrollArea#parameterScroll { background: $side; }
-        QFrame#rail { background: $side; border: none; }
+        QFrame#rail { background: $side; border: none; border-right: 1px solid $line; }
         QWidget#startPage { background: $panel; }
-        QLabel#navCaption { color: $muted; padding: 16px 12px 4px; font-size: 12px; }
+        QLabel#navCaption { color: $muted; padding: 12px 12px 4px; font-size: 12px; font-weight: 500; }
         QListWidget#navSessions { border: none; background: transparent; outline: none; padding: 0; }
-        QListWidget#navSessions::item { border: none; padding: 9px 12px; border-radius: 10px; color: $text; }
-        QListWidget#navSessions::item:selected, QListWidget#navSessions::item:hover { background: $hover; color: $text; }
-        QLabel#startHeading { color: $text; font-size: 32px; font-weight: 600; padding: 8px 0 32px; }
+        QListWidget#navSessions::item { border: none; padding: 8px 12px; border-radius: 9px; color: $muted; }
+        QListWidget#navSessions::item:selected { color: $text; background: $panel; }
+        QListWidget#navSessions::item:hover { background: $hover; color: $text; }
+        QLabel#startHeading { color: $text; font-size: 30px; font-weight: 600; padding: 6px 0 28px; }
         QFrame#connectComposer { background: $panel; border: 1px solid $line; border-radius: 24px; }
         QFrame#connectComposer QComboBox, QFrame#connectComposer QLineEdit, QFrame#connectComposer QSpinBox {
             background: transparent; border: 1px solid transparent; border-radius: 12px; min-height: 28px; font-size: 16px;
@@ -469,8 +470,8 @@ QString Theme::stylesheet() const
         QFrame#connectComposer QComboBox#startKind { background: $side; font-size: 14px; border-radius: 18px; min-height: 24px; }
         QPushButton#startConnect { background: $text; color: $panel; border-radius: 20px; font-weight: 600; padding: 8px 20px; }
         QPushButton#startConnect:hover { background: $ink; color: $panel; }
-        QPushButton#startShortcut { background: $panel; border: 1px solid $line; border-radius: 19px; padding: 7px 16px; }
-        QPushButton#startShortcut:hover { background: $side; border-color: $edge; }
+        QPushButton#startShortcut { background: $side; border: 1px solid transparent; border-radius: 18px; padding: 6px 16px; }
+        QPushButton#startShortcut:hover { background: $hover; border-color: $line; }
         QPushButton#startShortcut:focus, QPushButton#startConnect:focus { border-color: $stroke; }
         QWidget#workspace, QWidget#page { background: $panel; }
         QWidget#tabHeader { background: $panel; border: none; }
@@ -1062,28 +1063,32 @@ void IconButton::paintEvent(QPaintEvent *)
     {
         const bool brand = objectName() == "navBrand";
         const bool create = objectName() == "navCreate";
-        const bool expanded = width() > 60;
+        const qreal expansion = onRail ? qBound(0.0, (width() - 36) / 176.0, 1.0)
+                                       : (width() > 60 ? 1.0 : 0.0);
         const auto ink = isEnabled() ? theme.text : theme.muted;
         p.setRenderHint(QPainter::Antialiasing);
         if (selected || progress > 0 || create)
         {
             p.setPen(Qt::NoPen);
-            QColor fill = create && !selected ? theme.panel : theme.hover;
+            QColor fill = selected ? blendColor(theme.sidebar, theme.accent, theme.dark ? 0.17 : 0.09)
+                                   : create ? blendColor(theme.panel, theme.hover, progress) : theme.hover;
             fill.setAlphaF(selected || create ? 1 : qBound(0.0, progress, 1.0));
             p.setBrush(fill);
-            p.drawRoundedRect(rect(), 11, 11);
+            p.drawRoundedRect(rect(), 10, 10);
         }
-        const int extent = brand ? 28 : 19;
-        const int center = expanded ? 22 : width() / 2;
-        drawIcon(p, glyph, QRectF(center - extent / 2.0, (height() - extent) / 2.0, extent, extent), ink, rotation);
-        if (expanded)
+        const qreal extent = (brand ? 30.0 : 19.0) - (isDown() ? 2.0 : 0.0);
+        const qreal center = 18 + 4 * expansion;
+        drawIcon(p, glyph, QRectF(center - extent / 2.0, (height() - extent) / 2.0, extent, extent),
+                 selected ? theme.accentText : ink, rotation);
+        if (expansion > 0.38)
         {
+            p.setOpacity(qBound(0.0, (expansion - 0.38) / 0.62, 1.0));
             auto labelFont = Theme::interfaceFont();
             if (brand) { labelFont.setFamily("Segoe UI"); labelFont.setPixelSize(17); }
             if (brand || create || selected) { labelFont.setWeight(QFont::DemiBold); }
             p.setFont(labelFont);
             p.setPen(ink);
-            p.drawText(rect().adjusted(44, 0, -4, 0), Qt::AlignVCenter | Qt::AlignLeft, toolTip());
+            p.drawText(QRect(44, 0, 180, height()), Qt::AlignVCenter | Qt::AlignLeft, toolTip());
         }
         return;
     }
@@ -1095,8 +1100,8 @@ void IconButton::paintEvent(QPaintEvent *)
         qRound(foreground.red() + (active.red() - foreground.red()) * colorAmount),
         qRound(foreground.green() + (active.green() - foreground.green()) * colorAmount),
         qRound(foreground.blue() + (active.blue() - foreground.blue()) * colorAmount));
-    const qreal scale = 1.0;
-    const qreal shift = 0.0;
+    const qreal scale = isDown() ? 0.90 : 1.0;
+    const qreal shift = isDown() ? 0.5 : 0.0;
     const qreal iconSize = glyph == "lightning" || glyph == "port" ? 28.0 : 22.0;
     const qreal extent = qMin(iconSize * scale, qreal(qMin(width(), height()) - 5));
     drawIcon(p, glyph == "pause" && isChecked() ? "play" : glyph,
@@ -1132,14 +1137,10 @@ void Combo::paintEvent(QPaintEvent *event)
     const bool emphasized = isEnabled() && (underMouse() || view()->isVisible());
     const QColor color = emphasized ? palette().color(QPalette::Highlight)
                                     : palette().color(group, QPalette::Text);
-    const int dividerX = width() - 28;
-    const int dividerY = height() / 2;
-    p.setPen(palette().color(group, QPalette::Mid));
-    p.drawLine(dividerX, dividerY - 5, dividerX, dividerY + 5);
-
     const qreal x = width() - 14;
     const qreal y = height() / 2.0;
-    p.setPen(QPen(color, 1.7, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    p.setOpacity(emphasized ? 1.0 : 0.70);
+    p.setPen(QPen(color, 1.45, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
     QPainterPath chevron;
     chevron.moveTo(x - 4, y - 2);
     chevron.lineTo(x, y + 2);

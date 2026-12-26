@@ -190,6 +190,8 @@ public:
     QWidget *parameterGrip = nullptr;
     int parameterWidth = 246;
     bool navigationCollapsed = false;
+    QVariantAnimation navigationMotion;
+    QVariantAnimation parameterMotion;
     void toggleNavigation();
     Combo *protocol;
     Combo *port;
