@@ -252,6 +252,59 @@ QString hexAddress(const QString &text)
     return "0x" + QString::number(number, 16);
 }
 
+void addBinaryRange(QJsonArray &ranges, const QString &address, qint64 size)
+{
+    const quint64 first = address.toULongLong(nullptr, 16);
+    const quint64 offset = quint64(size - 1);
+    if (offset > std::numeric_limits<quint64>::max() - first)
+    {
+        fail("BIN 文件末地址超过 64 位地址空间：" + address);
+    }
+    const auto last = first + offset;
+    for (qsizetype i = 0; i < ranges.size(); ++i)
+    {
+        const auto other = ranges[i].toObject();
+        if (first <= other["end"].toString().toULongLong(nullptr, 16)
+            && last >= other["start"].toString().toULongLong(nullptr, 16))
+        {
+            fail(QString("BIN 第 %1 段与第 %2 段地址重叠（%3 与 %4），请核对分区表")
+                .arg(ranges.size() + 1).arg(i + 1).arg(address, other["start"].toString()));
+        }
+    }
+    ranges.append(QJsonObject {{"start", address}, {"end", "0x" + QString::number(last, 16)}, {"bytes", size}});
+}
+
+QJsonObject diagnoseFailure(const QString &log, const QString &status, bool missingMarker)
+{
+    struct Rule
+    {
+        QString pattern;
+        QString code;
+        QString hint;
+    };
+    static const Rule rules[] {
+        {"LIBUSB_ERROR_ACCESS", "usb_access", "检查 USB 驱动和当前用户的设备访问权限"},
+        {"LIBUSB_ERROR_BUSY", "usb_busy", "检查其他调试器进程是否占用了探针"},
+        {"address already in use", "port_busy", "核对监听端口和已有的调试服务"},
+        {"can't find ", "script_missing", "检查 scripts 目录与配置中的引用路径"},
+        {"no program_esp", "esp_command_missing", "核对 Espressif OpenOCD 版本与目标配置"},
+        {"verification failed", "verify_failed", "核对固件版本和烧录地址，避免盲目重烧"},
+        {"verify failed", "verify_failed", "核对固件版本和烧录地址，避免盲目重烧"},
+        {"unable to find a matching", "probe_missing", "核对探针连接、接口配置和序列号"},
+        {"init mode failed", "target_init", "检查目标供电、调试接线、接口速度与复位配置"}
+    };
+    if (status == "timed_out") { return {{"code", "timeout"}, {"hint", "检查目标响应和超时设置"}}; }
+    for (const auto &rule : rules)
+    {
+        if (log.contains(rule.pattern, Qt::CaseInsensitive))
+        {
+            return {{"code", rule.code}, {"hint", rule.hint}, {"matched", rule.pattern}};
+        }
+    }
+    if (missingMarker) { return {{"code", "missing_marker"}, {"hint", "未收到完成标记，请检查脚本是否提前退出"}}; }
+    return {{"code", "unknown"}};
+}
+
 QString resetConfigCommand(const QString &wiring)
 {
     if (wiring == "none") { return "reset_config none"; }
@@ -511,6 +564,7 @@ QJsonObject OpenOcdService::preview(const QString &requested) const
     }
     QStringList commands;
     QJsonArray stagedImages;
+    QJsonArray binaryRanges;
     const auto startup = config["startup"].toString();
     const auto validateRange = [&](QString &addressOut, QString &lengthOut)
     {
@@ -633,6 +687,7 @@ QJsonObject OpenOcdService::preview(const QString &requested) const
         if (binary && addressText.isEmpty()) { fail("BIN 文件必须明确填写校验地址，不会猜测芯片地址"); }
         if (!binary && !addressText.isEmpty()) { fail("ELF / AXF / HEX / S19 使用文件内地址，请将地址栏留空"); }
         const auto address = binary ? hexAddress(addressText) : QString();
+        if (binary) { addBinaryRange(binaryRanges, address, file.size()); }
         auto imagePath = QDir::fromNativeSeparators(file.absoluteFilePath());
 #ifdef Q_OS_WIN
         if (hasNonAscii(imagePath))
@@ -683,6 +738,7 @@ QJsonObject OpenOcdService::preview(const QString &requested) const
             if (binary && addressText.isEmpty()) { fail("BIN 文件必须明确填写烧录地址，不会猜测芯片地址"); }
             if (!binary && !addressText.isEmpty()) { fail("ELF / AXF / HEX / S19 使用文件内地址，请将地址栏留空"); }
             const auto address = binary ? hexAddress(addressText) : QString();
+            if (binary) { addBinaryRange(binaryRanges, address, file.size()); }
             auto imagePath = QDir::fromNativeSeparators(file.absoluteFilePath());
 #ifdef Q_OS_WIN
             if (hasNonAscii(imagePath))
@@ -721,6 +777,7 @@ QJsonObject OpenOcdService::preview(const QString &requested) const
         + "echo SW_OPENOCD_COMPLETE\n" + (persistent ? QString() : QString("shutdown\n"));
     result["scripts_dir"] = root;
     result["arguments"] = QJsonArray {"-s", nativeToolPath(root), "-f", "<generated-job.cfg>"};
+    result["binary_ranges"] = binaryRanges;
     result["staged_images"] = stagedImages;
     result["script"] = script;
     result["steps"] = QJsonArray::fromStringList(commands);
@@ -777,6 +834,7 @@ QJsonObject OpenOcdService::state(qint64 after, int limit) const
     }
     return {{"view_id", viewId}, {"title", title}, {"configuration", config}, {"revision", configRevision}, {"job_id", jobId},
         {"status", status}, {"running", running}, {"operation", operation}, {"error", error},
+        {"diagnosis", diagnosis}, {"reset_retried", autoResetRetried},
         {"server_ready", operation == "server" && running && completedMarker},
         {"rtt", readRtt(rttSequence, 1)},
         {"exit_code", exitCode < 0 ? QJsonValue() : QJsonValue(exitCode)},
@@ -846,6 +904,8 @@ void OpenOcdService::start(const QString &requested, qint64 expectedRevision)
     exitCode = -1;
     durationMs = 0;
     records.clear();
+    diagnosis = {};
+    attemptStart = sequence;
     logBytes = 0;
     // Sequence stays monotonic across jobs. Readers may retain independent cursors.
     completedMarker = false;
@@ -909,6 +969,7 @@ void OpenOcdService::finish(int code, QProcess::ExitStatus exitStatus)
         {
             script.close();
             appendLog("\n[OpenOCD] 普通连接失败，自动切换为复位下连接 (connect_assert_srst) 重试...\n");
+            attemptStart = sequence;
             completedMarker = false;
             markerPending.clear();
             decoder.resetState();
@@ -952,6 +1013,17 @@ void OpenOcdService::finish(int code, QProcess::ExitStatus exitStatus)
         }
     }
     else { status = "succeeded"; }
+    if (status == "failed" || status == "timed_out")
+    {
+        QString log;
+        for (const auto &record : records)
+        {
+            if (record["seq"].toInteger() > attemptStart) { log += record["text"].toString(); }
+        }
+        diagnosis = diagnoseFailure(log, status, code == 0 && !completedMarker && operation != "version");
+        const auto hint = diagnosis["hint"].toString();
+        if (!hint.isEmpty()) { appendLog("\n[OpenOCD] 排查建议：" + hint + "\n"); }
+    }
     activeScript.clear();
     workspace.reset();
     emit stateChanged();

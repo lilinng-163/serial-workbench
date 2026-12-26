@@ -283,6 +283,7 @@ set use_esp [expr {$job(action) eq "flash" && [info exists job(strategy)] && $jo
 switch -- $job(action) {
     flash - verify {
         if {$use_esp} {
+            set ranges {}
             foreach seg $job(segments) {
                 set seg_path [lindex $seg 0]
                 set seg_addr [lindex $seg 1]
@@ -290,6 +291,19 @@ switch -- $job(action) {
                     error "Supply an existing non-empty firmware segment: $seg_path"
                 }
                 studio_number --address $seg_addr
+                if {[string tolower [file extension $seg_path]] ne ".bin"} {
+                    error "Espressif segments require BIN files"
+                }
+                set seg_end [expr {$seg_addr + [file size $seg_path] - 1}]
+                if {$seg_addr < 0 || $seg_end < $seg_addr} {
+                    error "Invalid segment range at $seg_addr"
+                }
+                foreach previous $ranges {
+                    if {$seg_addr <= [lindex $previous 1] && $seg_end >= [lindex $previous 0]} {
+                        error "Overlapping BIN segments at $seg_addr and [lindex $previous 0]"
+                    }
+                }
+                lappend ranges [list $seg_addr $seg_end]
             }
         } else {
             if {![file isfile $job(firmware)] || [file size $job(firmware)] == 0} {

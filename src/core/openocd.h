@@ -58,6 +58,8 @@ private:
     QString operation;
     QString status = "idle";
     QString error;
+    QJsonObject diagnosis;
+    qint64 attemptStart = 0;
     QString marker;
     QString markerPending;
     bool completedMarker = false;

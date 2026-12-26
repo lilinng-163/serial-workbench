@@ -1032,7 +1032,15 @@ void OpenOcdDialog::refreshPlan()
     {
         const auto preview = service->preview(showingRtt ? "rtt" : selectedAction);
         const auto program = preview["executable"].toString();
-        const auto script = preview["script"].toString();
+        QString script;
+        const auto ranges = preview["binary_ranges"].toArray();
+        for (qsizetype index = 0; index < ranges.size(); ++index)
+        {
+            const auto range = ranges[index].toObject();
+            script += QString("# BIN %1   %2 – %3（含末地址，%4 字节）\n")
+                .arg(index + 1).arg(range["start"].toString(), range["end"].toString()).arg(range["bytes"].toInteger());
+        }
+        script += preview["script"].toString();
         previewText->setPlainText(program.isEmpty() ? script : program + "\n\n" + script);
     }
     catch (const std::exception &exception)

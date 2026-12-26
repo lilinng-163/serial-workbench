@@ -239,9 +239,11 @@ The application provides **25 client adapters** and **16 skill installation targ
 | List or search the native GUI display | `search_logs` (`action=list_views\|search`) — shares case, whole-word, regex and logical switches with the GUI |
 | Inspect, test or apply a C-style serial parser | `frame_script` (`action=get\|validate\|set`) — `set` requires AI control and current revision |
 | Full 3D telemetry view lifecycle & PNG capture | `model_3d` (`action=list\|open\|state\|configure\|capture\|export\|import`) |
-| Read-only OpenOCD inspection & script preview | `openocd_inspect` (`action=list_views\|list_configs\|state\|preview\|export_config\|preview_scripts`) |
+| Read-only OpenOCD inspection & script preview | `openocd_inspect` (`action=list_views\|list_configs\|state\|preflight\|preview\|export_config\|preview_scripts`) |
 | Complete OpenOCD control & 7-file script export | `openocd_control` (`action=create\|close\|configure\|import_config\|start\|cancel\|export_scripts`) — all 13 operations including persistent GDB/Telnet/Tcl `server`, `erase`, `read`, `verify`, `probe`, `custom`, `rtt`; requires OpenOCD access & AI control |
 | Read or search OpenOCD RTT logs | `openocd_rtt` (`action=read\|search`) — independent cursors and GUI-synced search |
+
+Use `openocd_inspect(action="preflight", view_id=..., operation="flash")` to validate the local plan and check page and probe conflicts within this instance. The GUI preview and API show inclusive BIN ranges. Overlapping segments are rejected. This checks neither hardware nor port availability. After failure, inspect `state.diagnosis` and the log for troubleshooting hints.
 
 All legacy granular tool names remain accepted by the server for backward compatibility.
 

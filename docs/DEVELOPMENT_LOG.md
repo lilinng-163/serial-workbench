@@ -1,5 +1,12 @@
 # 开发交接记录
 
+## 2026-12-26 — OpenOCD 地址检查、AI 预检和失败诊断
+
+- 基于 origin/main 17add6b 的独立工作树 build/openocd-diagnostics，分支 codex/openocd-diagnostics。同步时 origin/main..origin/deepseek-dev 为空。原工作树的网站与交接改动保持原样。
+- 执行预览显示 BIN 首末地址与字节数，预览和启动拒绝 64 位溢出及 ESP 分段重叠。导出脚本运行时再次检查 ESP 分段。openocd_inspect 新增只读 preflight，检查本地计划、页面占用与实例内探针冲突。state 增加 diagnosis 和 reset_retried，失败日志给出规则匹配的建议。中英文 README 与内置指南已更新。
+- Windows Qt 6.11.1 Release 构建通过。CTest openocd_tests 31 通过、openocd_rtt_tests 12 通过，各跳过可选截图 1 项。另跑 OpenOCD 实窗 visualCapture 并检查执行预览。使用本机 OpenOCD 跑版本与无硬件 Tcl 桩，另用脚本校验段验证重叠拒绝、相邻放行。smoke_openocd.py 在沙箱内启动返回 3，沙箱外临时配置通过 HTTP/STDIO 与 RTT，旧工具别名有客户端 schema 提示。
+- 未接实板，未做全量回归、打包或发布。预检不绑定端口，不检查真实容量、分区和探针连通性。诊断取最后一次尝试的保留日志，只能作为排查提示。
+
 ## 2026-12-14 — v0.15.50 已发布至 GitHub 与网站
 
 - PR #25 合入首次打开更新检查修复、MCP 精简为 11 工具（全兼容旧工具名）、OpenOCD 全 13 操作 AI 接管与 7 文件跨平台脚本导出，以及 OpenOCD 下拉框未展开直搜与清除按钮居中修复；发行提交为 `416c5b63fb37eeb8500f91819799ded89229db46`，GitHub 标签 `v0.15.50` 已发布为 latest。安装包（`17,275,095` 字节，SHA-256 `8840a86220d18b5c5e9243d49afafa39e0019c14ae09d8fb2b826c764b2a2128`）、单文件 EXE（`15,971,353` 字节，SHA-256 `3d64852993ca08469c54d19658d275adc88e4fcc37b076212901f6dc3222640a`）、便携 ZIP（`22,389,723` 字节，SHA-256 `fb8d13df64fed5cf0b34f7f24c3d4807f2d894a61f072388e5c4becfe7bb508b`）和 `SHA256SUMS.txt` 的远端大小与摘要均与本地一致。

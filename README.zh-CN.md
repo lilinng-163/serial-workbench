@@ -239,9 +239,11 @@ V1 `opencode.json` / `opencode.jsonc` 可合并以下条目：
 | 列出或搜索界面显示内容 | `search_logs`（`action=list_views\|search`），与 GUI 共用大小写、全词、正则和逻辑开关 |
 | 读取、离线验证或部署串口 C 风格脚本 | `frame_script`（`action=get\|validate\|set`），`set` 需要 AI 控制权限与最新 revision |
 | 3D 模型全生命周期与 PNG 截图 | `model_3d`（`action=list\|open\|state\|configure\|capture\|export\|import`） |
-| 只读检查 OpenOCD 与预览跨平台脚本 | `openocd_inspect`（`action=list_views\|list_configs\|state\|preview\|export_config\|preview_scripts`） |
+| 只读检查 OpenOCD 与预览跨平台脚本 | `openocd_inspect`（`action=list_views\|list_configs\|state\|preflight\|preview\|export_config\|preview_scripts`） |
 | 完整接管 OpenOCD 与导出 7 文件脚本包 | `openocd_control`（`action=create\|close\|configure\|import_config\|start\|cancel\|export_scripts`），支持全部 13 种操作（含持久 GDB/Telnet/Tcl `server`、`erase`、`read`、`verify`、`probe`、`custom`、`rtt`），需开启 OpenOCD 访问与 AI 控制权限 |
 | 读取或搜索 OpenOCD RTT 日志 | `openocd_rtt`（`action=read\|search`），独立游标与 GUI 同步搜索 |
+
+启动前可用 `openocd_inspect(action="preflight", view_id=..., operation="flash")` 检查本地计划、页面占用及当前实例内的探针冲突。执行预览和 API 都显示 BIN 地址范围（含末地址），分段重叠会被拦截。预检不访问硬件，也不测试端口可用性。失败后可查看 `state.diagnosis` 和日志中的排查建议。
 
 服务端继续兼容所有旧版细分工具名。
 

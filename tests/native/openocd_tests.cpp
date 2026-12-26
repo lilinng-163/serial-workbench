@@ -329,6 +329,62 @@ private slots:
         QVERIFY(script.contains("reset_config srst_only srst_nogate connect_assert_srst"));
     }
 
+    void readOnlyPreflightAndBinaryBoundaries()
+    {
+        sw::Engine engine;
+        sw::McpServer mcp(&engine);
+        auto service = engine.openocd;
+        auto config = fixture();
+        config["strategy"] = "esp";
+        const auto file = directory.filePath("two.bin");
+        write(file, "ab");
+        auto pair = [&](const QString &address)
+        {
+            return QJsonArray {QJsonObject {{"path", file}, {"address", "0x10"}},
+                QJsonObject {{"path", file}, {"address", address}}};
+        };
+        config["images"] = pair("14");
+        service->restore(config);
+        const QJsonObject args {{"action", "preflight"}, {"operation", "flash"}};
+        mcp.setProtocolEnabled("openocd", false);
+        QVERIFY_EXCEPTION_THROWN(mcp.call("openocd_inspect", args), std::runtime_error);
+        mcp.setProtocolEnabled("openocd", true);
+        QVERIFY(!engine.allowControl);
+        const auto before = service->state();
+        const auto result = mcp.call("openocd_inspect", args).toObject();
+        QVERIFY(result["ok"].toBool());
+        QCOMPARE(result["binary_ranges"].toArray().last().toObject()["end"].toString(), QString("0xf"));
+        QCOMPARE(service->state(), before);
+        for (const auto &address : {"15", "17", "0xffffffffffffffff"})
+        {
+            service->configure({{"images", pair(address)}}, service->revision());
+            auto check = mcp.call("openocd_inspect", args).toObject();
+            QVERIFY(!check["ok"].toBool());
+            QCOMPARE(check["issues"].toArray().first().toObject()["code"].toString(), QString("invalid_plan"));
+            QVERIFY_EXCEPTION_THROWN(service->start("flash", service->revision()), std::runtime_error);
+            QVERIFY(!service->busy());
+        }
+        service->configure({{"images", pair("0xfffffffffffffffe")}}, service->revision());
+        QCOMPARE(service->preview("flash")["binary_ranges"].toArray().last().toObject()["end"].toString(),
+            QString("0xffffffffffffffff"));
+    }
+
+    void failureDiagnosisIsJobScoped()
+    {
+        sw::OpenOcdService service;
+        service.restore(fixture());
+        qputenv("SW_FAKE_OPENOCD_LABEL", "Error: LIBUSB_ERROR_BUSY");
+        qputenv("SW_FAKE_OPENOCD_MODE", "failure");
+        service.start("flash", service.revision());
+        QTRY_VERIFY_WITH_TIMEOUT(!service.busy(), 3000);
+        QCOMPARE(service.state()["diagnosis"].toObject()["code"].toString(), QString("usb_busy"));
+        QVERIFY(output(service).contains("排查建议"));
+        qunsetenv("SW_FAKE_OPENOCD_MODE");
+        service.start("version", service.revision());
+        QTRY_VERIFY_WITH_TIMEOUT(!service.busy(), 3000);
+        QVERIFY(service.state()["diagnosis"].toObject().isEmpty());
+    }
+
     void asynchronousResult_data()
     {
         QTest::addColumn<QByteArray>("mode");
@@ -478,6 +534,11 @@ private slots:
         second->configure({{"adapter_serial", "PROBE-B"}}, second->revision());
         first->start("connect", first->revision());
         QVERIFY_EXCEPTION_THROWN(second->start("connect", second->revision()), std::runtime_error);
+        sw::McpServer inspector(&engine);
+        inspector.setProtocolEnabled("openocd", true);
+        const auto conflict = inspector.call("openocd_inspect", {{"action", "preflight"},
+            {"view_id", second->viewId}, {"operation", "connect"}}).toObject();
+        QCOMPARE(conflict["issues"].toArray().first().toObject()["code"].toString(), QString("probe_conflict"));
         first->cancel(first->state()["job_id"].toString());
         QTRY_VERIFY_WITH_TIMEOUT(!first->busy(), 2500);
         first->configure({{"adapter_serial", "PROBE-A"}}, first->revision());
@@ -1040,6 +1101,12 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!engine.openocd->busy(), 10000);
         QTest::qWait(180);
         QVERIFY(window.grab().save(captures + "/openocd-light.png"));
+        auto results = dialog->findChild<QTabWidget *>("openocdResultTabs");
+        QVERIFY(results);
+        results->setCurrentIndex(1);
+        QTest::qWait(180);
+        QVERIFY(window.grab().save(captures + "/openocd-preview.png"));
+        results->setCurrentIndex(0);
         window.applyTheme(true);
         QTest::qWait(180);
         QVERIFY(window.grab().save(captures + "/openocd-dark.png"));
