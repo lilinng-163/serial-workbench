@@ -190,6 +190,8 @@ public:
     QWidget *parameterGrip = nullptr;
     int parameterWidth = 246;
     bool parametersVisible = true;
+    bool openOcdParametersVisible = false;
+    bool usesOpenOcdParameters() const;
     Combo *protocol;
     Combo *port;
     Combo *baud;

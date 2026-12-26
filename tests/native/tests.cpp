@@ -2524,6 +2524,11 @@ private slots:
         QVERIFY(toolbar);
         const int lastToolEdge = pane->exportButton->mapTo(toolbar, QPoint()).x() + pane->exportButton->width();
         QVERIFY(lastToolEdge <= toolbar->width());
+        if (!pane->filter->isHidden())
+        {
+            QVERIFY(toolbar->rect().contains(pane->filter->geometry()));
+            QVERIFY(pane->filter->geometry().top() > pane->transferButton->geometry().bottom());
+        }
         const auto captureDirectory = qEnvironmentVariable("SW_UI_CAPTURE_DIR");
         if (!captureDirectory.isEmpty())
         {
@@ -3185,7 +3190,13 @@ private slots:
     {
         sw::Engine engine;
         sw::McpServer mcp(&engine);
-        QCOMPARE(mcp.tools().size(), 35);
+        QStringList advertised;
+        for (const auto &tool : mcp.tools()) { advertised.append(tool.toObject()["name"].toString()); }
+        QCOMPARE(advertised.size(), 11);
+        QVERIFY(advertised.contains("manage_connection"));
+        QVERIFY(advertised.contains("openocd_inspect"));
+        QVERIFY(advertised.contains("openocd_control"));
+        QVERIFY(advertised.contains("openocd_rtt"));
         QVERIFY_EXCEPTION_THROWN(mcp.call("open_connection", {{"config", QJsonObject {{"kind", "serial"}, {"port", "loop://"}}}}), std::runtime_error);
         engine.allowControl = true;
         mcp.call("open_connection", {{"config", QJsonObject {{"kind", "serial"}, {"port", "loop://"}}}});

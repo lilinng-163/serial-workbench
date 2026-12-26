@@ -1,5 +1,12 @@
 # 开发交接记录
 
+## 2026-12-26 — Qt 工作区和 OpenOCD 界面重构
+
+- 在 codex/openocd-diagnostics 继续开发。参考 Impeccable 的工具型应用设计指导和 Fluent 2 布局规范，保留闪电 Logo、Qt Widgets 和已有自定义颜色。更新默认浅深色、导航、标签、连接表单、收发空状态、窄窗筛选和发送栏。左侧工具优先切回当前窗口已有标签，＋菜单仍用于新建。
+- OpenOCD 单独记忆当前窗口的连接侧栏显隐，默认收起。配置文件操作移到模式栏，按可用宽高调整目标与固件分组。同步双语 README，更新标签切换与窄窗回归，并修复旧权限测试仍断言 35 个工具的问题。
+- 在 Windows Qt 6.11.1 Release 下直接运行 native_tests 97、openocd_tests 31、openocd_rtt_tests 12、dialog_resize_tests 13、theme_color_tests 16 项通过，共 169 项，5 项可选联网或截图测试跳过。默认 CTest 超时未调整，主程序与主题测试分别耗时约 69 和 58 秒。单独运行 OpenOCD visualCapture，核查收发、480 像素窄窗、浅深色、AI 设置和执行预览。模拟设备 smoke_openocd.py HTTP/STDIO 与 RTT 通过。未做实板、在线 SSH 或全仓回归。
+- 当前工作树 build/preview/Preview.cmd 使用独立设置和动态本机端口，build/final-ui 存放预览图。两者是本机构建产物，未提交、未发布，未替换安装版。
+
 ## 2026-12-26 — OpenOCD 地址检查、AI 预检和失败诊断
 
 - 基于 origin/main 17add6b 的独立工作树 build/openocd-diagnostics，分支 codex/openocd-diagnostics。同步时 origin/main..origin/deepseek-dev 为空。原工作树的网站与交接改动保持原样。

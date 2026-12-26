@@ -220,6 +220,7 @@ QString Theme::fontFamily(int pixels)
 QFont Theme::interfaceFont()
 {
     QFont font("Microsoft YaHei UI");
+    font.setFamilies({"Microsoft YaHei UI", "Segoe UI", "Noto Sans CJK SC"});
     font.setPixelSize(14);
     font.setStyleStrategy(QFont::PreferAntialias);
     return font;
@@ -249,19 +250,19 @@ Theme Theme::make(bool dark, const QColor &color, const QColor &contrast)
     t.dark = dark;
     if (dark)
     {
-        t.background = "#1e2b25";
-        t.panel = "#24332b";
-        t.sidebar = "#2c3c32";
-        t.text = "#e1e5ce";
-        t.muted = "#a1b29a";
-        t.line = "#465b48";
-        t.accent = "#edaa50";
-        t.hover = "#3b5140";
-        t.green = "#9abf80";
-        t.red = "#e78b6d";
-        t.amber = "#edaa50";
-        t.edge = "#71826a";
-        t.rail = "#17231d";
+        t.background = "#101721";
+        t.panel = "#192230";
+        t.sidebar = "#141d29";
+        t.text = "#e9f0fa";
+        t.muted = "#a6b9cf";
+        t.line = "#324155";
+        t.accent = "#75bcff";
+        t.hover = "#253c57";
+        t.green = "#55d6aa";
+        t.red = "#ff8791";
+        t.amber = "#f4bd63";
+        t.edge = "#536b85";
+        t.rail = "#0a111d";
     }
     if (color.isValid())
     {
@@ -287,8 +288,8 @@ Theme Theme::make(bool dark, const QColor &color, const QColor &contrast)
     {
         // Default theme roles: the contrast color is the accent used by
         // buttons, links, selection, focus, checkboxes, sliders, progress and
-        // the active rail icon. The warm default accent is the fallback.
-        const QColor fallbackAccent = dark ? QColor("#edaa50") : QColor("#dc8c38");
+        // the active rail icon. The default accent is the fallback.
+        const QColor fallbackAccent = dark ? QColor("#75bcff") : QColor("#075fc6");
         t.accent = contrast.isValid() ? QColor(contrast.toRgb()) : fallbackAccent;
         t.accent.setAlpha(255);
 
@@ -447,15 +448,18 @@ QString Theme::stylesheet() const
         QFrame#rail { background: $rail; border-right: 2px solid $rail; }
         QWidget#workspace, QWidget#page { background: $panel; }
         QWidget#tabHeader { background: $bg; border: none; }
-        QWidget#monitorToolbar { background: $side; border-bottom: 1px solid $line; }
+        QWidget#monitorToolbar { background: $panel; border-bottom: 1px solid $line; }
         QWidget#sender { background: $side; border-top: 1px solid $line; }
         QLabel { color: $text; background: transparent; border: none; }
         QGroupBox { color: $text; }
-        QDialog#openOcdDialog QGroupBox { border: 1px solid $line; border-radius: 10px; margin-top: 10px; }
-        QDialog#openOcdDialog QGroupBox::title { subcontrol-origin: margin; left: 10px; padding: 0 5px; }
+        QWidget#openOcdDialog QGroupBox { background: $side; border: 1px solid $line; border-radius: 8px; margin-top: 12px; font-weight: 600; }
+        QWidget#openOcdDialog QGroupBox::title { subcontrol-origin: margin; left: 12px; padding: 0 5px; background: $side; border-radius: 3px; }
+        QLabel#openocdStatus { background: $side; color: $text; border-radius: 5px; padding: 5px 10px; }
+        QLabel#openocdHeading { color: $text; font-family: "Segoe UI"; font-size: 20px; font-weight: 600; padding: 0 16px 8px 0; }
+        QPlainTextEdit#openocdPlan, QPlainTextEdit#openocdLogs { background: $side; padding: 12px; font-family: "Cascadia Mono", "Consolas"; font-size: 14px; }
         QTableWidget#openocdImages { background: $panel; color: $text; gridline-color: $line; border: 1px solid $line; border-radius: 8px; selection-background-color: $selectbg; selection-color: $selectfg; }
         QTableWidget#openocdImages::item:selected { background: $selectbg; color: $selectfg; }
-        QSplitter#openocdSplit::handle { background: $side; border-radius: 4px; }
+        QSplitter#openocdSplit::handle { background: $bg; border-radius: 4px; }
         QSplitter#openocdSplit::handle:hover { background: $hover; }
         QFrame#searchComboPopup { background: $panel; color: $text; border: 1px solid $edge; border-radius: 10px; }
         QFrame#searchComboPopup QListView { background: $panel; color: $text; border: none; outline: none; }
@@ -463,22 +467,21 @@ QString Theme::stylesheet() const
         QFrame#searchComboPopup QListView::item:selected { background: $selectbg; color: $selectfg; }
         QFrame#searchComboPopup QListView::item:hover { background: $hover; color: $text; }
         QLabel#muted { color: $muted; font-size: 13px; }
-        QLabel#section { font-size: 14px; font-weight: 600; color: $text; padding: 0 0 8px 0; border-bottom: 1px solid $line; }
+        QLabel#section { font-size: 15px; font-weight: 600; color: $text; padding: 4px 0; }
         QLabel#brand { font-size: 14px; }
         QLabel#connectionState { font-weight: 600; }
         QLabel#themeTitle { font-size: 24px; }
         QLabel#aboutTitle { font-family: "Segoe UI"; font-size: 24px; font-weight: 600; }
         QLabel#aboutVersion { color: $muted; font-size: 14px; }
         QLabel#aboutSection { font-weight: 600; }
-        QWidget#pixelBrand { background: $rail; border: 1px solid $edge; border-radius: 12px; }
-        QLabel#brandTitle { color: #f6f4e8; font-family: "Segoe UI"; font-size: 23px; font-weight: 600; }
-        QLabel#brandSubtitle { color: #d7dfc4; font-size: 13px; }
+        QWidget#pixelBrand { background: transparent; border-bottom: 1px solid $line; }
+        QLabel#brandTitle { color: $text; font-family: "Segoe UI"; font-size: 19px; font-weight: 600; }
         QLabel#senderLabel { color: $muted; font-size: 13px; }
         QLabel#connectionHint { color: $muted; padding: 10px 0 0 0; border-top: 1px solid $line; }
-        QLineEdit, QComboBox, QAbstractSpinBox { background: $panel; border: 1px solid $line; border-radius: 8px; padding: 6px 10px; min-height: 24px; selection-background-color: $selectbg; selection-color: $selectfg; }
+        QLineEdit, QComboBox, QAbstractSpinBox { background: $panel; border: 1px solid $line; border-bottom-color: $edge; border-radius: 5px; padding: 5px 10px; min-height: 22px; selection-background-color: $selectbg; selection-color: $selectfg; }
         QLineEdit QToolButton { background: transparent; border: none; padding: 0; margin: 0 2px 0 0; min-height: 0; min-width: 0; }
         QLineEdit:hover, QComboBox:hover, QAbstractSpinBox:hover { border-color: $edge; }
-        QLineEdit:focus, QComboBox:focus, QAbstractSpinBox:focus { border-color: $stroke; }
+        QLineEdit:focus, QComboBox:focus, QAbstractSpinBox:focus { border-color: $stroke; border-bottom: 2px solid $stroke; padding-bottom: 4px; }
         QComboBox#protocolSelector { padding: 8px 28px 8px 10px; }
         QComboBox#protocolSelector:focus { border-color: $stroke; }
         QLineEdit#searchBox { padding: 5px 8px; background: $panel; }
@@ -498,12 +501,12 @@ QString Theme::stylesheet() const
         QAbstractSpinBox::up-button, QAbstractSpinBox::down-button { width: 24px; border: none; }
         QAbstractSpinBox::up-arrow { image: url($uparrow); width: 10px; height: 6px; }
         QAbstractSpinBox::down-arrow { image: url($downarrow); width: 10px; height: 6px; }
-        QPushButton, QToolButton { outline: none; background: transparent; border: 1px solid transparent; border-radius: 8px; padding: 6px 12px; min-height: 24px; }
+        QPushButton, QToolButton { outline: none; background: transparent; border: 1px solid transparent; border-radius: 5px; padding: 5px 12px; min-height: 22px; }
         QPushButton:hover, QToolButton:hover { color: $ink; }
         QPushButton:checked { color: $ink; font-weight: 600; }
         QPushButton[keyboardFocus="true"]:focus, QToolButton[keyboardFocus="true"]:focus { color: $ink; }
         QPushButton:pressed, QToolButton:pressed { color: $text; }
-        QPushButton#primary, QPushButton[primary="true"], QPushButton#releaseHistoryDownload { background: $accent; color: $onaccent; border: 1px solid $edge; padding: 6px 16px; }
+        QPushButton#primary, QPushButton[primary="true"], QPushButton#releaseHistoryDownload { background: $accent; color: $onaccent; border: 1px solid $stroke; padding: 5px 16px; font-weight: 600; }
         QPushButton#primary:hover, QPushButton#primary[keyboardFocus="true"]:focus, QPushButton[primary="true"]:hover, QPushButton[primary="true"][keyboardFocus="true"]:focus, QPushButton#releaseHistoryDownload:hover, QPushButton#releaseHistoryDownload[keyboardFocus="true"]:focus { background: $accent; color: $onaccent; }
         QPushButton#primary:pressed, QPushButton[primary="true"]:pressed, QPushButton#releaseHistoryDownload:pressed { color: $onaccent; }
         QPushButton#primary:disabled, QPushButton[primary="true"]:disabled, QPushButton#releaseHistoryDownload:disabled { background: $line; color: $muted; border-color: $edge; }
@@ -520,7 +523,7 @@ QString Theme::stylesheet() const
         QPushButton:disabled, QToolButton:disabled { color: $muted; }
         QToolButton[unitPreset="true"] { background: $panel; border: 1px solid $line; padding: 2px 8px; min-height: 22px; }
         QToolButton[unitPreset="true"]:hover { border-color: $stroke; background: $hover; }
-        QPlainTextEdit, QTextEdit { border: 1px solid $edge; border-radius: 8px; background: $panel; padding: 8px; selection-background-color: $selectbg; selection-color: $selectfg; }
+        QPlainTextEdit, QTextEdit { border: 1px solid $line; border-radius: 5px; background: $panel; padding: 8px; selection-background-color: $selectbg; selection-color: $selectfg; }
         QPlainTextEdit:focus { border-color: $stroke; }
         QTextEdit#monitor { border: none; padding: 16px 18px; }
         QFontDialog QListView { border-radius: 8px; padding: 4px; color: $text; background: $panel; border: 1px solid $line; selection-background-color: $hover; selection-color: $text; outline: none; }
@@ -542,17 +545,21 @@ QString Theme::stylesheet() const
         QTabBar::tab { background: transparent; padding: 10px 13px; margin: 2px 6px 0; border: none; border-top-left-radius: 6px; border-top-right-radius: 6px; border-bottom-left-radius: 0; border-bottom-right-radius: 0; color: $muted; }
         QTabBar::tab:hover { background: $hover; color: $text; }
         QTabBar::tab:selected { color: $text; background: $panel; }
-        QTabBar#connections::tab { padding: 10px 11px; }
+        QTabBar#connections::tab { padding: 10px 11px; margin: 2px 6px 0; border-top: 2px solid transparent; }
+        QTabBar#connections::tab:selected { border-top: 2px solid $stroke; color: $ink; background: $panel; }
+        QPushButton[keyboardFocus="true"]:focus, QToolButton[keyboardFocus="true"]:focus { border-color: $stroke; }
+        QPushButton[variant="outline"]:hover, QPushButton#outline:hover { background: $hover; }
+        QPushButton#quickStartButton { border: none; background: transparent; color: $ink; }
         QTabWidget QTabBar::tab { margin-left: 0; margin-right: 12px; }
         QTabWidget#model3dMappingTabs { background: transparent; }
         QTabWidget#model3dMappingTabs::pane { padding: 0; border: none; border-top-left-radius: 0; top: -1px; }
         QTabWidget#model3dMappingTabs QTabBar::tab { margin: 0 3px 0 0; padding: 8px 10px; }
         QTabWidget[openocdTabs="true"]::pane { border-top-left-radius: 0; border-top-right-radius: 0; }
-        QTabWidget[openocdTabs="true"] QTabBar::tab { margin-top: 0; border-bottom: 1px solid transparent; }
-        QTabWidget[openocdTabs="true"] QTabBar::tab:selected { border-bottom-color: $edge; }
+        QTabWidget[openocdTabs="true"] QTabBar::tab { margin: 0 6px 4px 0; padding: 8px 12px; border-radius: 5px; }
+        QTabWidget[openocdTabs="true"] QTabBar::tab:selected { background: $hover; color: $ink; font-weight: 600; }
         QTabWidget#openocdWorkspaceTabs::pane { padding: 0; border-top: 1px solid $line; }
         QTabBar#openocdWorkspaceBar::tab { padding: 9px 18px; min-width: 84px; margin-right: 4px; font-weight: 600; border-bottom: 2px solid transparent; }
-        QTabBar#openocdWorkspaceBar::tab:selected { border-bottom-color: $stroke; }
+        QTabBar#openocdWorkspaceBar::tab:selected { background: transparent; border-bottom-color: $stroke; color: $ink; }
         QMenu, QFrame[roundedPopup="true"] { background: $panel; border: 1px solid $line; border-radius: 10px; padding: 5px; }
         QFrame[roundedPopup="true"] QAbstractItemView { border: none; background: $panel; padding: 2px; }
         QMenu::item { padding: 10px 28px 10px 16px; border: none; border-radius: 6px; }
@@ -571,12 +578,13 @@ QString Theme::stylesheet() const
         QScrollArea { border: none; background: transparent; }
         QScrollBar:vertical { background: $side; width: 11px; margin: 0; }
         QScrollBar:horizontal { background: $side; height: 11px; margin: 0; }
-        QScrollBar::handle { background: $line; border: 1px solid $line; border-radius: 5px; min-height: 30px; min-width: 30px; }
+        QScrollBar::handle { background: $edge; border: 2px solid $side; border-radius: 5px; min-height: 30px; min-width: 30px; }
         QScrollBar::handle:hover { background: $muted; }
         QScrollBar::add-line, QScrollBar::sub-line { width: 0; height: 0; }
         QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
         QStatusBar { background: $side; color: $muted; border-top: 1px solid $line; }
         QStatusBar::item { border: none; }
+        QStatusBar QLabel { font-size: 12px; color: $muted; }
         QToolTip { background: $panel; color: $text; border: 1px solid $line; border-radius: 6px; padding: 6px; }
     )";
     const QMap<QString, QString> colors{{"$font", interfaceFont().family()},
@@ -1001,7 +1009,7 @@ void IconButton::paintEvent(QPaintEvent *)
 {
     QPainter p(this);
     const bool onRail = parentWidget() && parentWidget()->objectName() == "rail";
-    const QColor foreground = onRail ? QColor("#d7dfc4") : theme.text;
+    const QColor foreground = onRail ? QColor("#c4d3e8") : theme.text;
     const QColor active = onRail ? theme.railAccent : theme.accentText;
     const bool selected = isChecked() || (hasFocus() && property("keyboardFocus").toBool());
     const qreal amount = selected ? 1.0 : progress;
@@ -1010,6 +1018,20 @@ void IconButton::paintEvent(QPaintEvent *)
         qRound(foreground.red() + (active.red() - foreground.red()) * colorAmount),
         qRound(foreground.green() + (active.green() - foreground.green()) * colorAmount),
         qRound(foreground.blue() + (active.blue() - foreground.blue()) * colorAmount));
+    if (onRail && amount > 0)
+    {
+        p.setRenderHint(QPainter::Antialiasing);
+        p.setPen(Qt::NoPen);
+        QColor fill = active;
+        fill.setAlphaF(0.16 * colorAmount);
+        p.setBrush(fill);
+        p.drawRoundedRect(rect(), 7, 7);
+        if (isChecked() && glyph != "lightning")
+        {
+            p.setBrush(active);
+            p.drawRoundedRect(QRectF(0, 8, 3, height() - 16), 1.5, 1.5);
+        }
+    }
     const qreal scale = 1.0;
     const qreal shift = 0.0;
     const qreal iconSize = glyph == "lightning" || glyph == "port" ? 28.0 : 22.0;

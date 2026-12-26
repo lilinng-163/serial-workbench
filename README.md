@@ -100,6 +100,10 @@ MCP clients use a streamlined set of **11 action-based tools** (with full backwa
 
 When changing a parser through MCP, include matching HEX `sample_chunks` in `set_frame_script` to update the GUI trial inputs too. Validate them offline first; unsaved trial edits are protected. The script editor uses the shared skill/guide workflow and no longer has a separate AI prompt window.
 
+### Workspace navigation
+
+Use the left rail to return to an open tool or create it in the current window. Use **+** for another tab of the same type. The lightning button toggles connection settings. OpenOCD starts with that pane collapsed and remembers its visibility separately while the window is open. In narrow receive views, the filter moves below the toolbar.
+
 ### Theme color
 
 Open **Settings → Appearance → Theme color** to tint surfaces with the main color or independently choose a contrast color. Both accept the picker and `#RRGGBB` / `#RGB` (for example, `#4080E0`). Apply, Return or leaving the field saves immediately; invalid input leaves the current color intact. Buttons retain the selected fill. Links, icons, TX logs, waveforms, borders and selections adjust their brightness for readable light/dark themes, including black and white accents. The original color values are saved, with consistent detached windows and receive monitors. **Restore default theme color/contrast** restores the original palette. Background images and data fonts retain their own settings.

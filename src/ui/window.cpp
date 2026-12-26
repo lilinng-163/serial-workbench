@@ -643,6 +643,49 @@ public:
     }
 };
 
+class MonitorToolbar final : public QWidget
+{
+public:
+    QVBoxLayout *rows = new QVBoxLayout(this);
+    QHBoxLayout *actions = horizontal();
+    FilterBox *search = new FilterBox(this);
+
+    MonitorToolbar()
+    {
+        setObjectName("monitorToolbar");
+        rows->setContentsMargins(12, 8, 12, 6);
+        rows->setSpacing(6);
+        rows->addLayout(actions);
+        actions->setSpacing(3);
+        setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+    }
+
+protected:
+    void resizeEvent(QResizeEvent *event) override
+    {
+        QWidget::resizeEvent(event);
+        const bool compact = width() < 680;
+        if (compact == (rows->indexOf(search) >= 0)) { return; }
+        if (compact)
+        {
+            searchIndex = actions->indexOf(search);
+            actions->removeWidget(search);
+            search->setMaximumWidth(QWIDGETSIZE_MAX);
+            rows->addWidget(search);
+        }
+        else
+        {
+            rows->removeWidget(search);
+            search->setMaximumWidth(480);
+            actions->insertWidget(searchIndex, search, 1);
+        }
+        updateGeometry();
+    }
+
+private:
+    int searchIndex = 0;
+};
+
 Pane::Pane(Window *owner, const QString &instrumentKind, OpenOcdService *flasherService) : QWidget(owner), window(owner)
 {
     catchupTimer.setSingleShot(true);
@@ -708,11 +751,8 @@ Pane::Pane(Window *owner, const QString &instrumentKind, OpenOcdService *flasher
     auto monitor = new QVBoxLayout(monitorPage);
     monitor->setContentsMargins(0, 0, 0, 0);
     monitor->setSpacing(0);
-    auto toolbar = new QWidget();
-    toolbar->setObjectName("monitorToolbar");
-    auto tools = horizontal(toolbar);
-    tools->setContentsMargins(14, 8, 12, 6);
-    tools->setSpacing(3);
+    auto toolbar = new MonitorToolbar();
+    auto tools = toolbar->actions;
     modeButton = new IconButton("terminal", "切换到交互终端");
     modeButton->setObjectName("terminalMode");
     modeButton->setCheckable(true);
@@ -747,7 +787,7 @@ Pane::Pane(Window *owner, const QString &instrumentKind, OpenOcdService *flasher
     tools->addWidget(clipboardButton);
     tools->addSpacing(8);
     tools->addStretch();
-    filter = new FilterBox();
+    filter = toolbar->search;
     filter->setPlaceholderText("筛选内容");
     tools->addWidget(filter, 1);
     pause = new IconButton("pause", "暂停显示，后台继续接收");
@@ -811,7 +851,7 @@ Pane::Pane(Window *owner, const QString &instrumentKind, OpenOcdService *flasher
     sender = new QWidget();
     sender->setObjectName("sender");
     auto sendBody = new QVBoxLayout(sender);
-    sendBody->setContentsMargins(18, 8, 18, 12);
+    sendBody->setContentsMargins(12, 8, 12, 12);
     sendBody->setSpacing(8);
     auto senderHeading = horizontal();
     senderHeading->addWidget(label("发送缓冲", "senderLabel"));
@@ -832,8 +872,7 @@ Pane::Pane(Window *owner, const QString &instrumentKind, OpenOcdService *flasher
     newline->setCurrentIndex(3);
     newline->menuPopup = true;
     newline->setSizeAdjustPolicy(QComboBox::AdjustToContents);
-    newline->setMinimumWidth(170);
-    newline->setMinimumWidth(170);
+    newline->setMinimumWidth(142);
     newline->setToolTip("发送时追加的换行符");
     const QStringList lineNames {"None · 不追加换行", "LF · \\n · Line Feed", "CR · \\r · Carriage Return", "CRLF · \\r\\n · Carriage Return + Line Feed"};
     for (int i = 0; i < lineNames.size(); ++i)
@@ -872,7 +911,7 @@ Pane::Pane(Window *owner, const QString &instrumentKind, OpenOcdService *flasher
     connect(interval, &QSpinBox::valueChanged, &repeatTimer, qOverload<int>(&QTimer::setInterval));
     actions->addWidget(interval);
     sendButton = button("发送", "primary");
-    sendButton->setFixedWidth(94);
+    sendButton->setFixedWidth(84);
     connect(sendButton, &QPushButton::clicked, this, &Pane::sendCurrent);
     actions->addWidget(sendButton);
     auto footer = new SendFooter();
@@ -1807,12 +1846,51 @@ Window::Window(Engine *owner, McpServer *service, const QString &path, Window *m
     rail->setObjectName("rail");
     rail->setFixedWidth(54);
     auto railBody = new QVBoxLayout(rail);
-    railBody->setContentsMargins(9, 16, 9, 12);
+    railBody->setContentsMargins(9, 8, 9, 8);
+    railBody->setSpacing(6);
     auto workbench = new IconButton("lightning", "显示 / 隐藏连接参数");
     parameterToggle = workbench;
     workbench->setCheckable(true);
     workbench->setChecked(true);
     railBody->addWidget(workbench);
+    railBody->addSpacing(10);
+    // Jump to an existing tool first. The + menu always creates a separate tab.
+    const QList<QPair<QString, QString>> destinations {
+        {"receive", "收发"}, {"openocd", "OpenOCD"}, {"waveform", "数值波形"},
+        {"control", "串口控制"}, {"json", "JSON"}, {"xml", "XML"}, {"model3d", "3D 模型"}
+    };
+    for (const auto &[kind, title] : destinations)
+    {
+        auto shortcut = new IconButton(kind == "receive" ? kind : instrumentIconName(kind), title);
+        shortcut->setObjectName("rail_" + kind);
+        shortcut->setProperty("destination", kind);
+        shortcut->setCheckable(true);
+        railBody->addWidget(shortcut);
+        connect(shortcut, &QAbstractButton::clicked, this, [this, destination = kind, shortcut]
+        {
+            const auto matches = [&](Pane *page)
+            {
+                return page && (page->instrument ? page->instrument->kind == destination : destination == "receive");
+            };
+            if (matches(active))
+            {
+                shortcut->setChecked(true);
+                return;
+            }
+            shortcut->setChecked(false);
+            for (int i = 0; i < tabs->count(); ++i)
+            {
+                auto page = tabPane(tabs, i);
+                if (matches(page))
+                {
+                    showPane(page);
+                    return;
+                }
+            }
+            if (destination == "receive") { newConnection(); }
+            else { newInstrument(destination, active ? active->channel.data() : nullptr); }
+        });
+    }
     railBody->addStretch();
     gear = new IconButton("gear", "设置");
     railBody->addWidget(gear);
@@ -1825,7 +1903,8 @@ Window::Window(Engine *owner, McpServer *service, const QString &path, Window *m
     sidebar->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     connect(workbench, &QAbstractButton::toggled, this, [this](bool visible)
     {
-        parametersVisible = visible;
+        if (usesOpenOcdParameters()) { openOcdParametersVisible = visible; }
+        else { parametersVisible = visible; }
         auto scroll = findChild<QScrollArea *>("parameterScroll");
         if (scroll)
         {
@@ -1837,17 +1916,14 @@ Window::Window(Engine *owner, McpServer *service, const QString &path, Window *m
     });
     connect(workbench, &QAbstractButton::toggled, this, [this] { QTimer::singleShot(0, this, &Window::adjustTabs); });
     auto side = new QVBoxLayout(sidebar);
-    side->setContentsMargins(16, 16, 24, 16);
-    side->setSpacing(12);
+    side->setContentsMargins(16, 12, 22, 16);
+    side->setSpacing(8);
     auto brand = new QWidget();
     brand->setObjectName("pixelBrand");
     auto brandBody = new QVBoxLayout(brand);
-    brandBody->setContentsMargins(14, 14, 14, 12);
-    brandBody->setSpacing(10);
-    brandBody->addWidget(label("Serial\nWorkbench", "brandTitle"));
-    brandBody->addWidget(label("串口 / 网络 / SSH", "brandSubtitle"));
+    brandBody->setContentsMargins(0, 0, 0, 12);
+    brandBody->addWidget(label("Serial Workbench", "brandTitle"));
     side->addWidget(brand);
-    side->addSpacing(4);
     side->addWidget(label("连接参数", "section"));
     protocol = new ProtocolCombo();
     side->addWidget(protocol);
@@ -2845,6 +2921,11 @@ void Window::adjustTabs()
     tabs->setFixedWidth(std::min(tabs->sizeHint().width(), std::max(64, tabHeader->width() - (primary ? 120 : 80))));
 }
 
+bool Window::usesOpenOcdParameters() const
+{
+    return active && active->instrument && active->instrument->kind == "openocd";
+}
+
 void Window::activate(int index)
 {
     auto pane = tabPane(tabs, index);
@@ -2870,6 +2951,17 @@ void Window::activate(int index)
     stack->setCurrentWidget(pane);
     syncParameterPane(true);
     auto parameters = findChild<QScrollArea *>("parameterScroll");
+    const QString destination = active->instrument ? active->instrument->kind : QString("receive");
+    for (auto item : rail->findChildren<IconButton *>())
+    {
+        if (item->property("destination").isValid())
+        {
+            item->setChecked(item->property("destination").toString() == destination);
+        }
+    }
+    const QSignalBlocker blocker(parameterToggle);
+    const bool preferred = usesOpenOcdParameters() ? openOcdParametersVisible : parametersVisible;
+    parameterToggle->setChecked(width() >= 900 && preferred);
     parameters->setVisible(parameterToggle->isChecked());
     parameterGrip->setVisible(parameterToggle->isChecked());
     parameterToggle->setEnabled(true);
@@ -3846,6 +3938,15 @@ void Window::arrangeParameters()
     }
     auto body = qobject_cast<QHBoxLayout *>(centralWidget()->layout());
     const bool narrow = width() < 900;
+    // Secondary tools stay available through the + menu in short windows.
+    for (auto item : rail->findChildren<IconButton *>())
+    {
+        const auto destination = item->property("destination").toString();
+        if (destination == "json" || destination == "xml" || destination == "model3d")
+        {
+            item->setVisible(height() >= 460);
+        }
+    }
     const bool floating = body->indexOf(scroll) < 0;
     if (narrow && !floating)
     {
@@ -3860,9 +3961,10 @@ void Window::arrangeParameters()
     {
         body->insertWidget(1, scroll);
         body->insertWidget(2, parameterGrip);
-        scroll->setVisible(parametersVisible && active);
+        const bool preferred = usesOpenOcdParameters() ? openOcdParametersVisible : parametersVisible;
+        scroll->setVisible(preferred && active);
         const QSignalBlocker blocker(parameterToggle);
-        parameterToggle->setChecked(parametersVisible);
+        parameterToggle->setChecked(preferred);
     }
     // Reserve the workspace's real minimum width. A fixed 320 px was too small
     // and let the scroll area overlap the grip; the pane minimum is the real

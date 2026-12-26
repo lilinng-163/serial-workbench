@@ -128,16 +128,21 @@ void LogView::paintEvent(QPaintEvent *event)
     const int center = viewport()->width() / 2;
     const int top = qMax(20, viewport()->height() / 2 - 90);
     const QRect iconRect(center - 36, top - 4, 72, 72);
-    drawIcon(painter, "lightning", iconRect, theme.green);
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setBrush(theme.hover);
+    painter.setPen(Qt::NoPen);
+    painter.drawEllipse(iconRect);
+    drawIcon(painter, "wave", iconRect.adjusted(15, 15, -15, -15), theme.accentText);
 
     QFont title = Theme::interfaceFont();
-    title.setPixelSize(22);
+    title.setPixelSize(20);
+    title.setWeight(QFont::DemiBold);
     painter.setFont(title);
     painter.setPen(theme.text);
     painter.drawText(QRect(0, top + 82, viewport()->width(), 30), Qt::AlignCenter, "等待设备数据");
     painter.setFont(Theme::interfaceFont());
     painter.setPen(theme.muted);
-    painter.drawText(QRect(8, top + 124, viewport()->width() - 16, 24), Qt::AlignCenter, "建立连接后，收发内容会显示在这里");
+    painter.drawText(QRect(8, top + 118, viewport()->width() - 16, 24), Qt::AlignCenter, "建立连接后，收发内容会显示在这里");
 }
 
 void LogView::scrollContentsBy(int dx, int dy)

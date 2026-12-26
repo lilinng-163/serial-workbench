@@ -120,14 +120,14 @@ void ThemeColorTests::editPersistRestoreAndReset()
         QTest::keyClick(input, Qt::Key_Return);
         QVERIFY(window.settingsDialog->isVisible());
         QCOMPARE(window.themeColor, QColor("#4488ee"));
-        QCOMPARE(window.theme.accent, QColor("#dc8c38"));
+        QCOMPARE(window.theme.accent, QColor("#075fc6"));
         QCOMPARE(input->text(), QString("#4488EE"));
         QCOMPARE(appearance(path)["theme_color"].toString(), QString("#4488ee"));
         input->setText("#invalid");
         apply->click();
         QVERIFY(hint->text().contains("无效"));
         QCOMPARE(window.themeColor, QColor("#4488ee"));
-        QCOMPARE(window.theme.accent, QColor("#dc8c38"));
+        QCOMPARE(window.theme.accent, QColor("#075fc6"));
         QCOMPARE(appearance(path)["theme_color"].toString(), QString("#4488ee"));
         input->setText("#4488EE");
         apply->click();
@@ -187,7 +187,7 @@ void ThemeColorTests::pickerAcceptCancelAndDetachedSync()
     choose->click();
     QVERIFY(pickerFound);
     QCOMPARE(window.themeColor, QColor("#814fc4"));
-    QCOMPARE(window.theme.accent, QColor("#dc8c38"));
+    QCOMPARE(window.theme.accent, QColor("#075fc6"));
     QCOMPARE(detached->themeColor, window.themeColor);
     QCOMPARE(detached->theme.accent, window.theme.accent);
     QCOMPARE(window.active->log->theme.accent, window.theme.accent);
@@ -202,7 +202,7 @@ void ThemeColorTests::pickerAcceptCancelAndDetachedSync()
     });
     choose->click();
     QCOMPARE(window.themeColor, QColor("#814fc4"));
-    QCOMPARE(window.theme.accent, QColor("#dc8c38"));
+    QCOMPARE(window.theme.accent, QColor("#075fc6"));
 
     auto contrastChoose = detached->settingsDialog->findChild<QPushButton *>("themeContrastChoose");
     QVERIFY(contrastChoose);
@@ -284,7 +284,7 @@ void ThemeColorTests::customContrastColor()
     for (bool dark : {false, true})
     {
         const QColor main("#3c4cdc");
-        const QColor fallback = dark ? QColor("#edaa50") : QColor("#dc8c38");
+        const QColor fallback = dark ? QColor("#75bcff") : QColor("#075fc6");
         const auto plain = sw::Theme::make(dark);
         QCOMPARE(plain.accent, fallback);
 
