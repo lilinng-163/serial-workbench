@@ -452,11 +452,9 @@ QString Theme::stylesheet() const
 
         QLabel#agentTitle { font-size: 14px; font-weight: 600; }
         QLabel#agentLogo { background: transparent; border: none; }
-        QFrame#sidebar { background: $side; border-right: 1px solid $line; }
+        QFrame#sidebar, QScrollArea#parameterScroll { background: $side; }
         QFrame#rail { background: $side; border: none; }
         QWidget#startPage { background: $panel; }
-        QPushButton#sessionOptions { background: $side; color: $text; border: none; border-radius: 15px; padding: 4px 14px; }
-        QPushButton#sessionOptions:hover { background: $hover; }
         QLabel#navCaption { color: $muted; padding: 16px 12px 4px; font-size: 12px; }
         QListWidget#navSessions { border: none; background: transparent; outline: none; padding: 0; }
         QListWidget#navSessions::item { border: none; padding: 9px 12px; border-radius: 10px; color: $text; }
@@ -506,8 +504,7 @@ QString Theme::stylesheet() const
         QLabel#aboutTitle { font-family: "Segoe UI"; font-size: 24px; font-weight: 600; }
         QLabel#aboutVersion { color: $muted; font-size: 14px; }
         QLabel#aboutSection { font-weight: 600; }
-        QWidget#pixelBrand { background: transparent; border-bottom: 1px solid $line; }
-        QLabel#brandTitle { color: $text; font-family: "Segoe UI"; font-size: 19px; font-weight: 600; }
+        QLabel#brandTitle { color: $text; font-size: 16px; font-weight: 600; }
         QLabel#senderLabel { color: $muted; font-size: 13px; }
         QLabel#connectionHint { color: $muted; padding: 10px 0 0 0; border-top: 1px solid $line; }
         QLineEdit, QComboBox, QAbstractSpinBox { background: $panel; border: 1px solid $line; border-radius: 10px; padding: 5px 10px; min-height: 22px; selection-background-color: $selectbg; selection-color: $selectfg; }
@@ -1061,7 +1058,7 @@ void IconButton::paintEvent(QPaintEvent *)
     QPainter p(this);
     const bool onRail = parentWidget() && parentWidget()->objectName() == "rail";
     const bool selected = isChecked() || (hasFocus() && property("keyboardFocus").toBool());
-    if (onRail)
+    if (onRail || objectName() == "sessionOptions")
     {
         const bool brand = objectName() == "navBrand";
         const bool create = objectName() == "navCreate";

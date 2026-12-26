@@ -63,11 +63,7 @@ public:
         auto header = new QHBoxLayout();
         auto collapse = new IconButton("sidebar", "展开或收起导航");
         collapse->setObjectName("navCollapse");
-        connect(collapse, &QAbstractButton::clicked, this, [this]
-        {
-            window->rail->setProperty("collapsed", !window->rail->property("collapsed").toBool());
-            resizeNavigation(window);
-        });
+        connect(collapse, &QAbstractButton::clicked, window, &Window::toggleNavigation);
         header->addWidget(collapse);
         header->addStretch();
         auto help = new QPushButton("快速上手  ↗");
@@ -313,13 +309,8 @@ void showStartPage(Window *window)
     auto start = page(window);
     if (!start) { return; }
     window->setProperty("showStart", true);
-    window->parametersVisible = false;
     window->setProperty("startChannel", window->active && window->active->channel ? window->active->channel->id : QString());
     window->workspace->hide();
-    window->rail->setProperty("collapsed", false);
-    window->findChild<QScrollArea *>("parameterScroll")->hide();
-    window->parameterGrip->hide();
-    const QSignalBlocker blocker(window->parameterToggle);
     window->parameterToggle->setChecked(false);
     window->statusBar()->hide();
     start->refreshPorts();
@@ -339,13 +330,8 @@ void leaveStartPage(Window *window)
     page(window)->hide();
     window->workspace->show();
     window->statusBar()->show();
-    window->rail->show();
     if (window->active)
     {
-        const bool preferred = window->usesOpenOcdParameters() ? window->openOcdParametersVisible : window->parametersVisible;
-        const QSignalBlocker blocker(window->parameterToggle);
-        window->parameterToggle->setChecked(preferred && window->width() >= 900);
-        window->findChild<QScrollArea *>("parameterScroll")->setVisible(window->parameterToggle->isChecked());
         const auto current = window->active->instrument ? window->active->instrument->kind : QString("receive");
         for (auto item : window->rail->findChildren<IconButton *>())
         {
@@ -358,15 +344,10 @@ void leaveStartPage(Window *window)
 void resizeNavigation(Window *window)
 {
     auto rail = window->rail;
-    const bool compactHome = onStartPage(window) && window->width() < 960;
-    rail->setVisible(!compactHome || !rail->property("collapsed").toBool());
-    const bool wide = window->width() >= 960 && !rail->property("collapsed").toBool()
-        && (onStartPage(window) || !window->parameterToggle->isChecked());
+    const bool compact = window->width() < 960;
+    rail->setVisible(!compact || !window->navigationCollapsed);
+    const bool wide = !compact && !window->navigationCollapsed;
     rail->setFixedWidth(wide ? 232 : 54);
-    if (auto toggle = window->findChild<IconButton *>("workspaceNavigation"))
-    {
-        toggle->setVisible(window->width() >= 960);
-    }
     for (auto item : rail->findChildren<IconButton *>())
     {
         item->setFixedWidth(wide ? 212 : 36);

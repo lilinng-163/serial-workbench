@@ -102,7 +102,7 @@ When changing a parser through MCP, include matching HEX `sample_chunks` in `set
 
 ### Workspace navigation
 
-Select the lightning logo or **新建连接** to return home. Choose a port and baud rate for a serial connection, or select a network protocol. SSH and UDP open the full connection form before connecting. The sidebar lists tools and open pages. Use **+** in the tab bar for a separate instance of a tool. The plug button toggles connection settings. OpenOCD starts with that pane collapsed and remembers its visibility separately while the window is open. In narrow receive views, the filter moves below the toolbar.
+Select the lightning logo or **新建连接** to return home. Choose a port and baud rate for a serial connection, or select a network protocol. SSH and UDP open the full connection form before connecting. The sidebar lists tools and open pages. Use **+** in the tab bar for a separate instance of a tool. The top-left button controls navigation. On a receive page, **连接参数** (a plug icon in narrow windows) opens the right panel. It overlays the receive area in narrow windows. Switching pages closes it, and returning leaves it closed. OpenOCD and other tools have their own settings on the page. In narrow receive views, the filter moves below the toolbar.
 
 ### Theme color
 

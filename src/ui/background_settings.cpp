@@ -119,7 +119,7 @@ QWidget *Window::backgroundSettingsPanel()
     {
         const QString prefix = receive ? "receiveBackground" : "windowBackground";
         const auto &spec = receive ? rootWindow()->receiveBackground : rootWindow()->windowBackground;
-        auto heading = new QLabel(receive ? "收发显示区背景" : "主界面背景（含左侧参数栏）");
+        auto heading = new QLabel(receive ? "收发显示区背景" : "主界面背景（含右侧参数栏）");
         heading->setObjectName("section");
         body->addWidget(heading);
         auto row = new QHBoxLayout();

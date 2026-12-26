@@ -109,6 +109,60 @@ private slots:
         window.close();
     }
 
+    void independentNavigationAndParameters()
+    {
+        QTemporaryDir directory;
+        sw::Engine engine;
+        sw::McpServer mcp(&engine);
+        sw::Window window(&engine, &mcp, directory.filePath("navigation.json"));
+        window.resize(1320, 840);
+        window.show();
+        auto nav = window.findChild<sw::IconButton *>("workspaceNavigation");
+        auto close = window.findChild<sw::IconButton *>("closeParameters");
+        auto panel = window.findChild<QScrollArea *>("parameterScroll");
+        auto receive = window.findChild<sw::IconButton *>("rail_receive");
+        QVERIFY(nav && close && panel && receive);
+        QTRY_VERIFY(window.rail->width() > 200 && panel->isHidden());
+        window.parameterToggle->click();
+        QTRY_VERIFY(panel->isVisible() && window.rail->width() > 200);
+        QTRY_COMPARE(panel->geometry().right(), window.centralWidget()->width() - 1);
+        QVERIFY(window.workspace->geometry().right() < panel->x());
+        QTest::qWait(120);
+        capture(&window, "receive-parameters");
+        nav->click();
+        QCOMPARE(window.rail->width(), 54);
+        QVERIFY(panel->isVisible());
+        window.resize(480, 640);
+        QTRY_VERIFY(window.rail->isHidden() && nav->isVisible());
+        QVERIFY(panel->isVisible());
+        nav->click();
+        QTRY_VERIFY(window.rail->isVisible() && panel->isVisible());
+        QTRY_COMPARE(panel->geometry().right(), window.centralWidget()->width() - 1);
+        QVERIFY(window.workspace->geometry().intersects(panel->geometry()));
+        QTest::qWait(120);
+        capture(&window, "receive-overlay");
+        panel->verticalScrollBar()->setValue(panel->verticalScrollBar()->maximum());
+        window.resizeParameters(700);
+        QTRY_VERIFY(panel->x() > nav->mapTo(window.centralWidget(), nav->rect().topRight()).x());
+        QVERIFY(panel->rect().contains(close->mapTo(panel, close->rect().center())));
+        QTest::mouseClick(close, Qt::LeftButton);
+        QVERIFY(panel->isHidden());
+        QTest::mouseClick(window.parameterToggle, Qt::LeftButton);
+        QVERIFY(panel->isVisible());
+        window.activate(window.tabs->currentIndex());
+        QVERIFY(panel->isVisible());
+        nav->click();
+        sw::showStartPage(&window);
+        QVERIFY(window.rail->isHidden() && panel->isHidden());
+        window.resize(1320, 840);
+        QTRY_VERIFY(window.rail->isVisible() && window.rail->width() == 54);
+        receive->click();
+        QVERIFY(window.workspace->isVisible() && panel->isHidden());
+        QCOMPARE(window.rail->width(), 54);
+        nav->click();
+        QVERIFY(window.rail->width() > 200 && panel->isHidden());
+    }
+
     void settingsAllPagesAndRestore()
     {
         QTemporaryDir directory;

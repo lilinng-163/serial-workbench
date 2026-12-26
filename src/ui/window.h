@@ -189,9 +189,8 @@ public:
     IconButton *parameterToggle;
     QWidget *parameterGrip = nullptr;
     int parameterWidth = 246;
-    bool parametersVisible = true;
-    bool openOcdParametersVisible = false;
-    bool usesOpenOcdParameters() const;
+    bool navigationCollapsed = false;
+    void toggleNavigation();
     Combo *protocol;
     Combo *port;
     Combo *baud;
