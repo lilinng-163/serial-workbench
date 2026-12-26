@@ -15,7 +15,7 @@
   <p><a href="https://github.com/lilinng-163/serial-workbench/releases/latest">下载</a> · <a href="#快速开始">快速开始</a> · <a href="#ai--mcp">AI / MCP</a> · <a href="#使用文档">使用文档</a> · <a href="https://github.com/lilinng-163/serial-workbench/issues">问题反馈</a></p>
 </div>
 
-![波形工作台与四路实时读数](docs/images/workspace-light.png)
+![连接首页与工作区导航](docs/images/home-light.png)
 
 ## 为什么使用 Serial Workbench？
 
@@ -44,7 +44,7 @@
 <table>
   <tr>
     <td width="50%"><img src="docs/images/ssh-terminal.png" alt="带滚动历史的 SSH 专用终端"><br><strong>SSH 终端</strong> · 示例输出与历史回看</td>
-    <td width="50%"><img src="docs/images/workspace-dark.png" alt="深色主题收发工作台"><br><strong>深色工作台</strong> · 连接与收发日志</td>
+    <td width="50%"><img src="docs/images/home-dark.png" alt="深色连接首页"><br><strong>深色模式</strong> · 快速连接与页面切换</td>
   </tr>
   <tr>
     <td><img src="docs/images/json.png" alt="JSON 数据查看"><br><strong>JSON 查看</strong> · 结构化演示数据</td>
@@ -79,7 +79,7 @@ Windows 安装器在开始菜单直接显示透明 Logo 的启动入口，升级
 
 ## 快速开始
 
-在左侧连接区点击 **快速上手**，或按 **F1** 打开软件内教程。没有设备时可以直接打开演示波形。
+在首页右上角点击 **快速上手**，或按 **F1** 打开软件内教程。没有设备时可以直接打开演示波形。
 
 1. 安装或解压后启动 **Serial Workbench**。程序不会自动连接硬件。
 2. 选择 **串口 / TCP 客户端 / TCP 服务端 / UDP / SSH**，填写连接参数后建立连接。
@@ -102,7 +102,7 @@ MCP 客户端现提供精简后的 **11 个按功能聚合的工具**（同时�
 
 ### 工作区导航
 
-点击左侧工具图标可回到当前窗口中已打开的同类页面。没有对应页面时会新建一个。需要第二个同类标签页时请用 **＋**。闪电按钮可展开或收起连接参数，OpenOCD 默认收起，在当前窗口内单独记住展开状态。收发区域变窄时，筛选框会移到工具按钮下方。
+点击闪电 Logo 或 **新建连接** 返回首页。选择串口和波特率即可连接，也可切换到网络协议。SSH 和 UDP 会先打开完整参数页供你确认。侧栏可切换工具和已打开的页面。需要第二个同类页面时请用标签栏的 **＋**。插头按钮可展开或收起连接参数，OpenOCD 默认收起，在当前窗口内单独记住展开状态。收发区域变窄时，筛选框会移到工具按钮下方。
 
 ### 自定义主题色
 

@@ -135,7 +135,7 @@ OpenOcdDialog::OpenOcdDialog(OpenOcdService *owner, QWidget *parent, bool embedd
         setMinimumSize(780, 620);
     }
     auto layout = new QVBoxLayout(this);
-    layout->setContentsMargins(12, 8, 12, 8);
+    layout->setContentsMargins(18, 14, 18, 12);
     layout->setSpacing(8);
     auto heading = new QLabel("OpenOCD");
     heading->setObjectName("openocdHeading");
@@ -146,7 +146,7 @@ OpenOcdDialog::OpenOcdDialog(OpenOcdService *owner, QWidget *parent, bool embedd
     flashPage = new QWidget();
     auto flashLayout = new QVBoxLayout(flashPage);
     flashLayout->setContentsMargins(0, 12, 0, 0);
-    flashLayout->setSpacing(8);
+    flashLayout->setSpacing(12);
     workspaceTabs->addTab(flashPage, "烧录与调试");
 
     content = new QStackedWidget();
@@ -205,7 +205,7 @@ OpenOcdDialog::OpenOcdDialog(OpenOcdService *owner, QWidget *parent, bool embedd
 
     columns = new QBoxLayout(QBoxLayout::LeftToRight);
     columns->setSpacing(14);
-    auto device = new QGroupBox("目标与连接");
+    auto device = new QGroupBox("目标设备");
     deviceForm = form(device);
     mode = choice("openocdMode", {{"调试器 + 芯片", "target"}, {"开发板配置", "board"}});
     board = configCombo("openocdBoard", "开发板");
@@ -264,7 +264,7 @@ OpenOcdDialog::OpenOcdDialog(OpenOcdService *owner, QWidget *parent, bool embedd
     advanced->setAutoDefault(false);
     deviceForm->addRow(advanced);
 
-    auto firmware = new QGroupBox("操作与固件");
+    auto firmware = new QGroupBox("固件与操作");
     auto firmwareLayout = new QVBoxLayout(firmware);
     firmwareLayout->setContentsMargins(12, 18, 12, 12);
     firmwareLayout->setSpacing(8);

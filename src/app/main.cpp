@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include "window.h"
+#include "start_page.h"
 #include "window_chrome.h"
 #include "agent_skill.h"
 #include "usage_guide.h"
@@ -232,7 +233,15 @@ int main(int argc, char *argv[])
         }
     });
     if (parser.isSet("headless")) { app.setQuitOnLastWindowClosed(false); }
-    else { window.show(); }
+    else
+    {
+        const auto initialView = parser.value("view");
+        if (!parser.isSet("demo") && (initialView.isEmpty() || initialView == "dark" || initialView == "narrow"))
+        {
+            sw::showStartPage(&window);
+        }
+        window.show();
+    }
     startupLock.unlock();
     QTimer::singleShot(0, &window, &sw::Window::checkAgentEndpoints);
     if (parser.isSet("demo"))

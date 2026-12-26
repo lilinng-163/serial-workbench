@@ -15,7 +15,7 @@
   <p><a href="https://github.com/lilinng-163/serial-workbench/releases/latest">Download</a> · <a href="#quick-start">Quick start</a> · <a href="#ai--mcp">AI / MCP</a> · <a href="#documentation">Documentation</a> · <a href="https://github.com/lilinng-163/serial-workbench/issues">Issues</a></p>
 </div>
 
-![Waveform workspace with four live readouts](docs/images/workspace-light.png)
+![Connection home screen and workspace navigation](docs/images/home-light.png)
 
 ## Why Serial Workbench?
 
@@ -44,7 +44,7 @@ Built with **Qt 6 and C++17**. The Windows application and its native MCP bridge
 <table>
   <tr>
     <td width="50%"><img src="docs/images/ssh-terminal.png" alt="Dedicated SSH terminal with scrollback"><br><strong>SSH terminal</strong> · scrollback with sample output</td>
-    <td width="50%"><img src="docs/images/workspace-dark.png" alt="Dark theme receive workspace"><br><strong>Dark workspace</strong> · connections and receive logs</td>
+    <td width="50%"><img src="docs/images/home-dark.png" alt="Dark home screen"><br><strong>Dark mode</strong> · connection shortcuts and open pages</td>
   </tr>
   <tr>
     <td><img src="docs/images/json.png" alt="JSON data inspector"><br><strong>JSON inspector</strong> · structured demo data</td>
@@ -79,7 +79,7 @@ Startup update checks retry after 5, 15 and 60 seconds if both feeds fail, and o
 
 ## Quick start
 
-Select **快速上手** in the connection sidebar or press **F1** to open the in-app tutorial. You can launch a demo waveform without hardware.
+Select **快速上手** on the home screen or press **F1** to open the in-app tutorial. You can launch a demo waveform without hardware.
 
 1. Install or extract the application, then launch **Serial Workbench**. It does not connect to hardware automatically.
 2. Choose **串口 / TCP 客户端 / TCP 服务端 / UDP / SSH**, fill in the connection parameters and connect.
@@ -102,7 +102,7 @@ When changing a parser through MCP, include matching HEX `sample_chunks` in `set
 
 ### Workspace navigation
 
-Use the left rail to return to an open tool or create it in the current window. Use **+** for another tab of the same type. The lightning button toggles connection settings. OpenOCD starts with that pane collapsed and remembers its visibility separately while the window is open. In narrow receive views, the filter moves below the toolbar.
+Select the lightning logo or **新建连接** to return home. Choose a port and baud rate for a serial connection, or select a network protocol. SSH and UDP open the full connection form before connecting. The sidebar lists tools and open pages. Use **+** in the tab bar for a separate instance of a tool. The plug button toggles connection settings. OpenOCD starts with that pane collapsed and remembers its visibility separately while the window is open. In narrow receive views, the filter moves below the toolbar.
 
 ### Theme color
 

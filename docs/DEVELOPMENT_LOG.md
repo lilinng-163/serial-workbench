@@ -1,5 +1,13 @@
 # 开发交接记录
 
+## 2026-12-26 — 独立连接首页与会话导航
+
+- 在 9d9b19d 上重画默认入口。普通桌面启动进入连接首页，保留闪电 Logo，加入原生绘制的信号图、串口和网络输入、详细设置及工具快捷入口。首页复用现有端口列表，SSH 和 UDP 先进入参数页确认。无头与演示启动沿用原有流程。
+- 左侧显示工具和当前窗口打开的页面，可收起导航。插头按钮控制连接参数，AI 与 MCP 可直接进入对应设置。调整收发输入区、标签和 OpenOCD 分组与输出区。AI 活动提示跟随主窗口，可在首页显示。更新双语 README 及首页实窗截图。
+- 新增首页交互回归，覆盖 SSH 草稿、AI 提示、窄窗折叠和进入 OpenOCD。Windows Qt 6.11.1 Release 下运行模拟探针 smoke_openocd.py，HTTP、STDIO 与 RTT 通过。另跑 visualCapture，检查新版浅深色首页、480 像素窄窗和 OpenOCD 窗口。未接实板，未做真实 SSH 或全仓验证。
+- 直接运行 Qt 测试，主程序 97、窗口 14、OpenOCD 31、RTT 12 项通过，共跳过 5 项可选测试。主题首轮 15 通过、1 失败，修复浅色侧栏的强调色对比计算后单独复跑 customContrastColor 与 contrastAndParsing 均通过。未在最后一次颜色修复后整套重跑。
+- 本地构建目录下的 preview/Preview.cmd 可用独立配置启动。SerialWorkbench-Modern-Preview.zip 包含程序、Qt 运行库和预览入口，已核验 ZIP 完整性，未包含个人配置，未替换安装版或线上发行包。
+
 ## 2026-12-26 — Qt 工作区和 OpenOCD 界面重构
 
 - 在 codex/openocd-diagnostics 继续开发。参考 Impeccable 的工具型应用设计指导和 Fluent 2 布局规范，保留闪电 Logo、Qt Widgets 和已有自定义颜色。更新默认浅深色、导航、标签、连接表单、收发空状态、窄窗筛选和发送栏。左侧工具优先切回当前窗口已有标签，＋菜单仍用于新建。

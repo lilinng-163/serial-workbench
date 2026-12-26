@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include "window.h"
+#include "start_page.h"
 #include "window_chrome.h"
 #include "instrument_config.h"
 #include "serial_control_panel.h"
@@ -749,7 +750,7 @@ Pane::Pane(Window *owner, const QString &instrumentKind, OpenOcdService *flasher
     monitorPage = new QWidget();
     monitorPage->setObjectName("page");
     auto monitor = new QVBoxLayout(monitorPage);
-    monitor->setContentsMargins(0, 0, 0, 0);
+    monitor->setContentsMargins(8, 0, 8, 10);
     monitor->setSpacing(0);
     auto toolbar = new MonitorToolbar();
     auto tools = toolbar->actions;
@@ -1846,17 +1847,27 @@ Window::Window(Engine *owner, McpServer *service, const QString &path, Window *m
     rail->setObjectName("rail");
     rail->setFixedWidth(54);
     auto railBody = new QVBoxLayout(rail);
-    railBody->setContentsMargins(9, 8, 9, 8);
-    railBody->setSpacing(6);
-    auto workbench = new IconButton("lightning", "显示 / 隐藏连接参数");
+    railBody->setContentsMargins(9, 12, 9, 12);
+    railBody->setSpacing(3);
+    auto home = new IconButton("lightning", "Serial Workbench");
+    home->setObjectName("navBrand");
+    home->setAccessibleName("Serial Workbench 首页");
+    railBody->addWidget(home);
+    connect(home, &QAbstractButton::clicked, this, [this] { showStartPage(this); });
+    auto create = new IconButton("plus", "新建连接");
+    create->setObjectName("navCreate");
+    railBody->addWidget(create);
+    connect(create, &QAbstractButton::clicked, this, [this] { showStartPage(this); });
+    auto workbench = new IconButton("plug", "连接参数");
     parameterToggle = workbench;
     workbench->setCheckable(true);
     workbench->setChecked(true);
     railBody->addWidget(workbench);
-    railBody->addSpacing(10);
+    auto toolsCaption = label("工具", "navCaption");
+    railBody->addWidget(toolsCaption);
     // Jump to an existing tool first. The + menu always creates a separate tab.
     const QList<QPair<QString, QString>> destinations {
-        {"receive", "收发"}, {"openocd", "OpenOCD"}, {"waveform", "数值波形"},
+        {"receive", "收发工作台"}, {"openocd", "OpenOCD"}, {"waveform", "数值波形"},
         {"control", "串口控制"}, {"json", "JSON"}, {"xml", "XML"}, {"model3d", "3D 模型"}
     };
     for (const auto &[kind, title] : destinations)
@@ -1868,6 +1879,7 @@ Window::Window(Engine *owner, McpServer *service, const QString &path, Window *m
         railBody->addWidget(shortcut);
         connect(shortcut, &QAbstractButton::clicked, this, [this, destination = kind, shortcut]
         {
+            leaveStartPage(this);
             const auto matches = [&](Pane *page)
             {
                 return page && (page->instrument ? page->instrument->kind == destination : destination == "receive");
@@ -1891,11 +1903,29 @@ Window::Window(Engine *owner, McpServer *service, const QString &path, Window *m
             else { newInstrument(destination, active ? active->channel.data() : nullptr); }
         });
     }
-    railBody->addStretch();
+    auto sessionsCaption = label("打开的页面", "navCaption");
+    railBody->addWidget(sessionsCaption);
+    auto sessions = new QListWidget();
+    sessions->setObjectName("navSessions");
+    sessions->setAccessibleName("打开的页面");
+    sessions->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    sessions->setTextElideMode(Qt::ElideRight);
+    sessions->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
+    railBody->addWidget(sessions, 8);
+    railBody->addStretch(1);
+    auto ai = new IconButton("spark", "AI 与 MCP");
+    ai->setObjectName("navAI");
+    railBody->addWidget(ai);
+    connect(ai, &QAbstractButton::clicked, this, [this]
+    {
+        openSettings();
+        if (auto pages = settingsDialog->findChild<QTabWidget *>("settingsPages")) { pages->setCurrentIndex(1); }
+    });
     gear = new IconButton("gear", "设置");
     railBody->addWidget(gear);
     connect(gear, &QAbstractButton::clicked, this, &Window::openSettings);
     layout->addWidget(rail);
+    rail->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Ignored);
 
     sidebar = new QFrame();
     sidebar->setObjectName("sidebar");
@@ -1903,6 +1933,9 @@ Window::Window(Engine *owner, McpServer *service, const QString &path, Window *m
     sidebar->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     connect(workbench, &QAbstractButton::toggled, this, [this](bool visible)
     {
+        leaveStartPage(this);
+        const QSignalBlocker toggleBlock(parameterToggle);
+        parameterToggle->setChecked(visible);
         if (usesOpenOcdParameters()) { openOcdParametersVisible = visible; }
         else { parametersVisible = visible; }
         auto scroll = findChild<QScrollArea *>("parameterScroll");
@@ -2194,6 +2227,21 @@ Window::Window(Engine *owner, McpServer *service, const QString &path, Window *m
     });
     header->addWidget(plus);
     header->addStretch();
+    auto navigation = new IconButton("sidebar", "展开或收起导航");
+    navigation->setObjectName("workspaceNavigation");
+    auto connectionOptions = new QPushButton("连接设置");
+    connectionOptions->setObjectName("sessionOptions");
+    connectionOptions->setCursor(Qt::PointingHandCursor);
+    connectionOptions->setToolTip("展开或收起当前连接的设置");
+    header->addWidget(connectionOptions);
+    connect(connectionOptions, &QPushButton::clicked, parameterToggle, &QAbstractButton::click);
+    header->addWidget(navigation);
+    connect(navigation, &QAbstractButton::clicked, this, [this]
+    {
+        if (parameterToggle->isChecked()) { parameterToggle->setChecked(false); rail->setProperty("collapsed", false); }
+        else { rail->setProperty("collapsed", !rail->property("collapsed").toBool()); }
+        resizeNavigation(this);
+    });
     if (primary)
     {
         auto dock = new IconButton("dock", "将本窗口的页面返回主工作台");
@@ -2205,7 +2253,7 @@ Window::Window(Engine *owner, McpServer *service, const QString &path, Window *m
     rightBody->addWidget(stack, 1);
     layout->addWidget(right, 1);
     workspace = right;
-    aiToast = new QFrame(right);
+    aiToast = new QFrame(root);
     aiToast->setObjectName("aiToast");
     aiToast->setProperty("roundedPopup", true);
     aiToast->setAttribute(Qt::WA_StyledBackground, true);
@@ -2443,6 +2491,7 @@ Window::Window(Engine *owner, McpServer *service, const QString &path, Window *m
     portTimer.setInterval(500);
     connect(&portTimer, &QTimer::timeout, this, &Window::refreshPorts);
     portTimer.start();
+    installStartPage(this);
     port->setFocus();
     if (!primary)
     {
@@ -2606,7 +2655,8 @@ void Window::positionAiToast()
         return;
     }
     aiToast->adjustSize();
-    aiToast->move(qMax(8, workspace->width() - aiToast->width() - 14), tabHeader->height() + 52);
+    aiToast->move(qMax(8, centralWidget()->width() - aiToast->width() - 14),
+        onStartPage(this) ? 60 : tabHeader->height() + 52);
 }
 
 void Window::openAiAudit()
@@ -2918,7 +2968,11 @@ void Window::attachPane(Pane *pane)
 
 void Window::adjustTabs()
 {
-    tabs->setFixedWidth(std::min(tabs->sizeHint().width(), std::max(64, tabHeader->width() - (primary ? 120 : 80))));
+    auto options = tabHeader->findChild<QPushButton *>("sessionOptions");
+    const bool visible = options && active && !active->isInstrument() && tabHeader->width() > 580;
+    if (options) { options->setVisible(visible); }
+    const int reserved = (primary ? 156 : 116) + (visible ? options->sizeHint().width() : 0);
+    tabs->setFixedWidth(std::min(tabs->sizeHint().width(), std::max(64, tabHeader->width() - reserved)));
 }
 
 bool Window::usesOpenOcdParameters() const
@@ -2947,6 +3001,7 @@ void Window::activate(int index)
     {
         active->repeat->setChecked(false);
     }
+    if (active != pane) { leaveStartPage(this); }
     active = pane;
     stack->setCurrentWidget(pane);
     syncParameterPane(true);
@@ -2961,7 +3016,7 @@ void Window::activate(int index)
     }
     const QSignalBlocker blocker(parameterToggle);
     const bool preferred = usesOpenOcdParameters() ? openOcdParametersVisible : parametersVisible;
-    parameterToggle->setChecked(width() >= 900 && preferred);
+    parameterToggle->setChecked(!onStartPage(this) && width() >= 900 && preferred);
     parameters->setVisible(parameterToggle->isChecked());
     parameterGrip->setVisible(parameterToggle->isChecked());
     parameterToggle->setEnabled(true);
@@ -3473,6 +3528,7 @@ void Window::updateStatus()
         return;
     }
     auto channel = active->channel;
+    if (channel && onStartPage(this) && channel->id != property("startChannel").toString()) { leaveStartPage(this); }
     auto parameterChannel = parameterPane ? parameterPane->channel.data() : nullptr;
     const bool serialScript = parameterPane && parameterPane->supportsScript() && protocol->currentIndex() == 0;
     scriptControls->setVisible(serialScript);
@@ -3938,10 +3994,15 @@ void Window::arrangeParameters()
     }
     auto body = qobject_cast<QHBoxLayout *>(centralWidget()->layout());
     const bool narrow = width() < 900;
+    resizeNavigation(this);
     // Secondary tools stay available through the + menu in short windows.
     for (auto item : rail->findChildren<IconButton *>())
     {
         const auto destination = item->property("destination").toString();
+        if (destination == "control" || destination == "waveform")
+        {
+            item->setVisible(height() >= 390);
+        }
         if (destination == "json" || destination == "xml" || destination == "model3d")
         {
             item->setVisible(height() >= 460);
@@ -3961,7 +4022,7 @@ void Window::arrangeParameters()
     {
         body->insertWidget(1, scroll);
         body->insertWidget(2, parameterGrip);
-        const bool preferred = usesOpenOcdParameters() ? openOcdParametersVisible : parametersVisible;
+        const bool preferred = !onStartPage(this) && (usesOpenOcdParameters() ? openOcdParametersVisible : parametersVisible);
         scroll->setVisible(preferred && active);
         const QSignalBlocker blocker(parameterToggle);
         parameterToggle->setChecked(preferred);

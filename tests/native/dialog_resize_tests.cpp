@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "window.h"
+#include "start_page.h"
 #include "json_tools.h"
 #include "file_transfer_dialog.h"
 #include "update_dialog.h"
@@ -64,6 +65,48 @@ private slots:
     {
         QApplication::setStyle("Fusion");
         QApplication::setFont(sw::Theme::interfaceFont());
+    }
+
+    void startPageNavigationAndDraft()
+    {
+        QTemporaryDir directory;
+        sw::Engine engine;
+        sw::McpServer mcp(&engine);
+        sw::Window window(&engine, &mcp, directory.filePath("start.json"));
+        window.resize(1320, 840);
+        window.show();
+        sw::showStartPage(&window);
+        auto start = window.findChild<QWidget *>("startPage");
+        auto kind = window.findChild<QComboBox *>("startKind");
+        auto host = window.findChild<QLineEdit *>("startHost");
+        auto go = window.findChild<QPushButton *>("startConnect");
+        QVERIFY(start && kind && host && go);
+        QTRY_VERIFY(start->isVisible() && !window.workspace->isVisible());
+        QVERIFY(window.rail->width() > 200);
+        window.showAiActivity({{"tool", "get_status"}, {"status", "ok"}});
+        QVERIFY(window.aiToast->isVisible());
+        kind->setCurrentIndex(4);
+        host->setText("example.invalid");
+        go->click();
+        QVERIFY(window.workspace->isVisible() && !start->isVisible());
+        QCOMPARE(window.protocol->currentIndex(), 4);
+        QCOMPARE(window.sshTarget->currentText(), QString("example.invalid"));
+        QVERIFY(engine.channels.isEmpty());
+        sw::showStartPage(&window);
+        window.resize(480, 640);
+        auto collapse = window.findChild<sw::IconButton *>("navCollapse");
+        QVERIFY(collapse);
+        collapse->click();
+        QTRY_VERIFY(window.rail->isHidden());
+        collapse->click();
+        QVERIFY(!window.rail->isHidden());
+        auto open = window.findChild<sw::IconButton *>("rail_openocd");
+        QVERIFY(open);
+        open->click();
+        QTRY_VERIFY(!start->isVisible() && window.active->isInstrument());
+        QCOMPARE(window.active->instrument->kind, QString("openocd"));
+        QVERIFY(engine.channels.isEmpty());
+        window.close();
     }
 
     void settingsAllPagesAndRestore()
