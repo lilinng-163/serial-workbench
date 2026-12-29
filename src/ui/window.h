@@ -252,6 +252,8 @@ public:
     QLabel *mcpSummary = nullptr;
     QList<Pane *> panes;
     Pane *active = nullptr;
+    QPointer<Pane> lastOpenOcdPane;
+    void syncNavigationSelection();
     QPointer<Pane> parameterPane;
     QJsonObject parameterConfig;
 

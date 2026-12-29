@@ -38,6 +38,7 @@ static QString instrumentIconName(const QString &kind)
     if (kind == "control") { return "control"; }
     if (kind == "model3d") { return "cube"; }
     if (kind == "openocd") { return "chip"; }
+    if (kind == "rtt") { return "terminal"; }
     if (kind == "json" || kind == "xml")
     {
         return kind;
@@ -701,6 +702,13 @@ Pane::Pane(Window *owner, const QString &instrumentKind, OpenOcdService *flasher
     {
         instrument = new Instrument(instrumentKind, this, flasherService);
         instrument->helpWindow = window->rootWindow();
+        if (instrument->flasher)
+        {
+            connect(instrument->flasher, &OpenOcdDialog::workspaceChanged, this, [this]
+            {
+                if (window->active == this) { window->syncNavigationSelection(); }
+            });
+        }
         if (instrument->model)
         {
             connect(instrument->model, &ModelPanel::changed, this, [this] { window->saveSettings(); });
@@ -1980,6 +1988,32 @@ Window::Window(Engine *owner, McpServer *service, const QString &path, Window *m
         group->addWidget(shortcut);
         connect(shortcut, &QAbstractButton::clicked, this, [this, destination = kind, shortcut]
         {
+            if (destination == "openocd" || destination == "rtt")
+            {
+                // Both shortcuts address the same board, including its running job.
+                Pane *board = lastOpenOcdPane.data();
+                if (!board || !panes.contains(board))
+                {
+                    board = nullptr;
+                    for (auto pane : panes)
+                    {
+                        if (pane->instrument && pane->instrument->flasher)
+                        {
+                            board = pane;
+                            break;
+                        }
+                    }
+                }
+                if (!board) { board = newInstrument("openocd"); }
+                else if (board != active) { showPane(board); }
+                if (board)
+                {
+                    board->instrument->flasher->selectWorkspace(destination == "rtt"
+                        ? OpenOcdDialog::Workspace::Rtt : OpenOcdDialog::Workspace::Flash);
+                }
+                syncNavigationSelection();
+                return;
+            }
             const auto matches = [&](Pane *page)
             {
                 return page && (page->instrument ? page->instrument->kind == destination : destination == "receive");
@@ -2003,16 +2037,16 @@ Window::Window(Engine *owner, McpServer *service, const QString &path, Window *m
             else { newInstrument(destination, active ? active->channel.data() : nullptr); }
         });
     };
-    auto connections = addNavigationGroup(groups, "navConnections", "连接与控制");
-    addTool(connections, "receive", "收发工作台");
-    addTool(connections, "control", "串口控制");
-    auto debug = addNavigationGroup(groups, "navDebug", "调试与分析");
-    addTool(debug, "openocd", "OpenOCD");
-    addTool(debug, "waveform", "数值波形");
-    auto data = addNavigationGroup(groups, "navData", "数据查看");
-    addTool(data, "json", "JSON");
-    addTool(data, "xml", "XML");
-    addTool(data, "model3d", "3D 模型");
+    auto serial = addNavigationGroup(groups, "navSerial", "串口");
+    addTool(serial, "receive", "收发工作台");
+    addTool(serial, "control", "串口控制");
+    addTool(serial, "waveform", "数值波形");
+    addTool(serial, "json", "JSON");
+    addTool(serial, "xml", "XML");
+    addTool(serial, "model3d", "3D 模型");
+    auto debug = addNavigationGroup(groups, "navOpenOcd", "OpenOCD");
+    addTool(debug, "openocd", "烧录与调试");
+    addTool(debug, "rtt", "RTT 日志");
     groups->addStretch();
     auto ai = new IconButton("spark", "AI 与 MCP");
     ai->setObjectName("navAI");
@@ -3084,6 +3118,24 @@ void Window::toggleNavigation()
     arrangeParameters();
 }
 
+void Window::syncNavigationSelection()
+{
+    if (!active) { return; }
+    auto instrument = active->instrument;
+    QString destination = instrument ? instrument->kind : QString("receive");
+    if (instrument && instrument->flasher && instrument->flasher->workspace() == OpenOcdDialog::Workspace::Rtt)
+    {
+        destination = "rtt";
+    }
+    for (auto item : rail->findChildren<IconButton *>())
+    {
+        if (item->property("destination").isValid())
+        {
+            item->setChecked(item->property("destination").toString() == destination);
+        }
+    }
+}
+
 void Window::activate(int index)
 {
     auto pane = tabPane(tabs, index);
@@ -3114,14 +3166,8 @@ void Window::activate(int index)
     active = pane;
     stack->setCurrentWidget(pane);
     syncParameterPane(true);
-    const QString destination = active->instrument ? active->instrument->kind : QString("receive");
-    for (auto item : rail->findChildren<IconButton *>())
-    {
-        if (item->property("destination").isValid())
-        {
-            item->setChecked(item->property("destination").toString() == destination);
-        }
-    }
+    if (active->instrument && active->instrument->flasher) { lastOpenOcdPane = active; }
+    syncNavigationSelection();
     parameterToggle->setEnabled(!active->isInstrument());
     parameterToggle->setVisible(!active->isInstrument());
     arrangeParameters();

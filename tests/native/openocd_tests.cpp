@@ -607,7 +607,16 @@ private slots:
         auto flashNav = window.findChild<sw::IconButton *>("rail_openocd");
         QVERIFY(receiveNav && flashNav && flashNav->isChecked());
         const int pageCount = window.tabs->count();
+        auto rttNav = window.findChild<sw::IconButton *>("rail_rtt");
+        QVERIFY(rttNav);
+        receiveNav->click();
+        rttNav->click();
+        QCOMPARE(window.active, secondPage);
+        QVERIFY(rttNav->isChecked() && !flashNav->isChecked());
+        QCOMPARE(window.tabs->count(), pageCount);
+        QVERIFY(!first->busy() && !second->busy());
         window.showPane(firstPage);
+        QVERIFY(flashNav->isChecked() && !rttNav->isChecked());
         QVERIFY(!parameters->isVisible());
         QVERIFY(!window.parameterToggle->isVisible());
         QCOMPARE(window.tabs->mapToGlobal(QPoint()), tabPosition);

@@ -76,16 +76,20 @@ private slots:
         window.show();
         QVERIFY(!window.findChild<QWidget *>("startPage"));
         auto create = window.findChild<sw::IconButton *>("navCreate");
-        auto debug = window.findChild<QToolButton *>("navDebug");
+        auto serial = window.findChild<QToolButton *>("navSerial");
+        auto debug = window.findChild<QToolButton *>("navOpenOcd");
+        auto rtt = window.findChild<sw::IconButton *>("rail_rtt");
         auto flash = window.findChild<sw::IconButton *>("rail_openocd");
         auto wave = window.findChild<sw::IconButton *>("rail_waveform");
         auto json = window.findChild<sw::IconButton *>("rail_json");
         auto nav = window.findChild<sw::IconButton *>("workspaceNavigation");
-        QVERIFY(create && debug && flash && wave && json && nav);
+        QVERIFY(create && serial && debug && flash && rtt && wave && json && nav);
+        QCOMPARE(serial->text(), QString("串口"));
+        QCOMPARE(debug->text(), QString("OpenOCD"));
         QTRY_VERIFY(debug->isVisible() && flash->isVisible());
         const auto origin = nav->mapTo(&window, QPoint());
         debug->click();
-        QVERIFY(!flash->isVisible() && !wave->isVisible() && json->isVisible());
+        QVERIFY(!flash->isVisible() && !rtt->isVisible() && wave->isVisible() && json->isVisible());
         nav->click();
         QTRY_VERIFY(window.rail->isHidden());
         QCOMPARE(nav->mapTo(&window, QPoint()), origin);
@@ -93,7 +97,15 @@ private slots:
         QTRY_COMPARE(window.rail->width(), 232);
         QVERIFY(!flash->isVisible());
         debug->click();
-        QVERIFY(flash->isVisible() && wave->isVisible());
+        serial->click();
+        QVERIFY(flash->isVisible() && rtt->isVisible());
+        for (const auto name : {"receive", "control", "waveform", "json", "xml", "model3d"})
+        {
+            auto item = window.findChild<sw::IconButton *>("rail_" + QString(name));
+            QVERIFY(item && !item->isVisible());
+        }
+        serial->click();
+        QVERIFY(wave->isVisible() && json->isVisible());
         create->click();
         QCOMPARE(window.tabs->count(), 1);
         QTRY_VERIFY(window.sidebar->isVisible());
@@ -108,8 +120,23 @@ private slots:
         QTest::qWait(80);
         QCOMPARE(submit.count(), 1);
         QVERIFY(engine.channels.isEmpty());
-        flash->click();
+        rtt->click();
         QVERIFY(window.active->isInstrument());
+        auto board = window.active;
+        auto pages = board->findChild<QTabWidget *>("openocdWorkspaceTabs");
+        QVERIFY(pages && rtt->isChecked() && !flash->isChecked());
+        QCOMPARE(pages->tabText(pages->currentIndex()), QString("RTT 日志"));
+        QTest::qWait(250);
+        capture(&window, "board-rtt");
+        flash->click();
+        QCOMPARE(window.active, board);
+        QCOMPARE(pages->tabText(pages->currentIndex()), QString("烧录与调试"));
+        QVERIFY(flash->isChecked() && !rtt->isChecked());
+        pages->setCurrentIndex(1);
+        QVERIFY(rtt->isChecked() && !flash->isChecked());
+        rtt->click();
+        QVERIFY(rtt->isChecked());
+        QCOMPARE(window.tabs->count(), 2);
         QVERIFY(!window.sidebar->isVisible());
         create->click();
         QCOMPARE(window.tabs->count(), 3);

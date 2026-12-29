@@ -521,6 +521,7 @@ OpenOcdDialog::OpenOcdDialog(OpenOcdService *owner, QWidget *parent, bool embedd
     connect(workspaceTabs, &QTabWidget::currentChanged, this, [this]
     {
         if (layoutReady) { refreshPlan(); }
+        emit workspaceChanged();
     });
     connect(rttAction, &QPushButton::clicked, this, [this]
     {
@@ -649,6 +650,16 @@ OpenOcdDialog::OpenOcdDialog(OpenOcdService *owner, QWidget *parent, bool embedd
     load();
     layoutReady = true;
     arrangeContent();
+}
+
+OpenOcdDialog::Workspace OpenOcdDialog::workspace() const
+{
+    return workspaceTabs->currentWidget() == rttPage ? Workspace::Rtt : Workspace::Flash;
+}
+
+void OpenOcdDialog::selectWorkspace(Workspace target)
+{
+    workspaceTabs->setCurrentWidget(target == Workspace::Rtt ? rttPage : flashPage);
 }
 
 QWidget *OpenOcdDialog::createRttPage()
