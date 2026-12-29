@@ -98,7 +98,7 @@ public:
         center->setMaximumWidth(728);
         center->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
         auto body = new QVBoxLayout(center);
-        body->setContentsMargins(20, 0, 20, 0);
+        body->setContentsMargins(20, 0, 20, 28);
         body->setSpacing(0);
         mark = new SignalMark(window);
         body->addWidget(mark);
@@ -151,9 +151,6 @@ public:
         kind->addItems({"串口", "TCP 客户端", "TCP 服务端", "UDP", "SSH"});
         kind->setFixedWidth(132);
         row->addWidget(kind);
-        auto options = new IconButton("control", "详细连接设置");
-        options->setObjectName("startOptions");
-        row->addWidget(options);
         row->addStretch();
         go = new QPushButton();
         go->setObjectName("startConnect");
@@ -161,32 +158,12 @@ public:
         row->addWidget(go);
         box->addLayout(row);
         body->addWidget(panel);
-        auto shortcuts = new QHBoxLayout();
-        shortcuts->setSpacing(8);
-        shortcuts->setContentsMargins(0, 20, 0, 0);
-        shortcuts->addStretch();
-        const QList<QPair<QString, QString>> links {
-            {"openocd", "OpenOCD"}, {"waveform", "数值波形"}, {"control", "串口控制"}
-        };
-        for (const auto &[destination, title] : links)
-        {
-            auto button = new QPushButton(title);
-            button->setObjectName("startShortcut");
-            button->setCursor(Qt::PointingHandCursor);
-            const auto target = window->rail->findChild<IconButton *>("rail_" + destination);
-            connect(button, &QPushButton::clicked, target, &QAbstractButton::click);
-            button->setProperty("symbol", target->glyph);
-            shortcuts->addWidget(button);
-        }
-        shortcuts->addStretch();
-        body->addLayout(shortcuts);
         auto middle = new QHBoxLayout();
         middle->addWidget(center);
         layout->addLayout(middle);
         layout->addStretch(6);
         connect(kind, &QComboBox::currentIndexChanged, this, [this] { changeKind(); });
-        connect(go, &QPushButton::clicked, this, [this] { submit(true); });
-        connect(options, &QAbstractButton::clicked, this, [this] { submit(false); });
+        connect(go, &QPushButton::clicked, this, &StartPage::submit);
         connect(endpoint, &QLineEdit::returnPressed, go, &QPushButton::click);
         connect(baud->lineEdit(), &QLineEdit::returnPressed, go, &QPushButton::click);
         changeKind();
@@ -194,19 +171,34 @@ public:
 
     void refreshPorts()
     {
-        if (ports->view()->isVisible()) { return; }
+        const bool open = ports->view()->isVisible();
         const QString previous = ports->currentText();
         QStringList names;
         for (int i = 1; i < window->port->count(); ++i) { names.append(window->port->itemText(i)); }
-        if (names == devices) { return; }
+        if (names == devices && ports->count() > 0) { return; }
+        const bool initial = ports->count() == 0;
         devices = names;
-        ports->clear();
-        ports->addItems(names);
-        for (int i = 0; i < names.size(); ++i)
+        const QSignalBlocker blocker(ports);
+        // Keep at least one row so a click always opens the popup, even before hotplug.
+        const int rows = qMax(1, names.size());
+        while (ports->count() < rows) { ports->addItem(QString()); }
+        while (ports->count() > rows) { ports->removeItem(ports->count() - 1); }
+        auto model = qobject_cast<QStandardItemModel *>(ports->model());
+        for (int i = 0; i < rows; ++i)
         {
+            ports->setItemText(i, names.isEmpty() ? QString("未检测到串口") : names[i]);
             ports->setItemData(i, window->port->itemData(i + 1, Qt::ToolTipRole), Qt::ToolTipRole);
+            model->item(i)->setEnabled(!names.isEmpty());
         }
-        ports->setCurrentIndex(names.indexOf(previous.isEmpty() ? window->port->currentText() : previous));
+        ports->setCurrentIndex(names.indexOf(initial ? window->port->currentText() : previous));
+        if (open)
+        {
+            ports->showPopup();
+            if (!names.isEmpty() && ports->currentIndex() < 0)
+            {
+                ports->view()->setCurrentIndex(model->index(0, 0));
+            }
+        }
     }
 
     void changeKind()
@@ -224,16 +216,16 @@ public:
         go->setText(index == 2 ? "开始监听" : index >= 3 ? "继续  →" : "连接  →");
     }
 
-    void submit(bool immediate)
+    void submit()
     {
         const int index = kind->currentIndex();
-        const auto name = ports->currentText();
+        if (index == 0) { refreshPorts(); }
+        const auto name = devices.value(ports->currentIndex());
         const auto address = endpoint->text().trimmed();
-        if (immediate && index == 0 && name.isEmpty())
+        if (index == 0 && name.isEmpty())
         {
-            refreshPorts();
-            if (ports->count()) { ports->showPopup(); return; }
-            immediate = false;
+            ports->showPopup();
+            return;
         }
         leaveStartPage(window);
         if (!window->active || window->active->isInstrument() || window->active->channel
@@ -245,7 +237,7 @@ public:
         window->protocol->setCurrentIndex(index);
         if (index == 0)
         {
-            window->port->setCurrentText(name.isEmpty() ? "NULL" : name);
+            window->port->setCurrentText(name);
             window->baud->setCurrentText(baud->currentText());
         }
         else if (index == 4)
@@ -263,7 +255,7 @@ public:
             window->remotePort->setValue(number->value());
         }
         window->parameterToggle->setChecked(true);
-        if (immediate && (index == 0 || (index < 3 && !address.isEmpty())))
+        if (index == 0 || (index < 3 && !address.isEmpty()))
         {
             window->connectionAction();
             if (window->active && window->active->channel && window->active->channel->state != "error")
@@ -276,7 +268,7 @@ public:
     void bodyMargins(bool narrow)
     {
         const int margin = narrow ? 4 : 20;
-        mark->parentWidget()->layout()->setContentsMargins(margin, 0, margin, 0);
+        mark->parentWidget()->layout()->setContentsMargins(margin, 0, margin, 28);
     }
 
     void resizeEvent(QResizeEvent *event) override
@@ -285,21 +277,6 @@ public:
         mark->setVisible(height() >= 500);
         const bool narrow = width() < 500;
         bodyMargins(narrow);
-        for (auto button : findChildren<QPushButton *>("startShortcut"))
-        {
-            button->setVisible(height() >= 400 && (!narrow || button->property("symbol") != "control"));
-        }
-    }
-
-    void paintEvent(QPaintEvent *event) override
-    {
-        QWidget::paintEvent(event);
-        if (accent == window->theme.accentText) { return; }
-        accent = window->theme.accentText;
-        for (auto button : findChildren<QPushButton *>("startShortcut"))
-        {
-            button->setIcon(icon(button->property("symbol").toString(), accent, 16));
-        }
     }
 
     Window *window;
@@ -311,7 +288,6 @@ public:
     QSpinBox *number;
     QPushButton *go;
     QStringList devices;
-    QColor accent;
 };
 
 StartPage *page(Window *window)
@@ -387,8 +363,6 @@ void resizeNavigation(Window *window)
         caption->setVisible(wide && window->height() >= 660);
         caption->setFixedHeight(qRound(40 * amount));
     }
-    auto sessions = rail->findChild<QListWidget *>("navSessions");
-    sessions->setVisible(wide && window->height() >= 660);
     const qreal opacity = qBound(0.0, (amount - 0.45) / 0.55, 1.0);
     for (auto effect : rail->findChildren<QGraphicsOpacityEffect *>("navigationFade"))
     {
@@ -402,7 +376,6 @@ void installStartPage(Window *window)
     auto start = new StartPage(window);
     start->hide();
     window->centralWidget()->layout()->addWidget(start);
-    auto sessions = window->rail->findChild<QListWidget *>("navSessions");
     auto addFade = [](QWidget *widget)
     {
         auto fade = new QGraphicsOpacityEffect(widget);
@@ -410,46 +383,12 @@ void installStartPage(Window *window)
         fade->setEnabled(false);
         widget->setGraphicsEffect(fade);
     };
-    addFade(sessions);
     for (auto caption : window->rail->findChildren<QLabel *>("navCaption")) { addFade(caption); }
-    auto select = [window](QListWidgetItem *item)
+    // Reuse the port scan. Queue the refresh until the shared model is up to date.
+    QObject::connect(&window->portTimer, &QTimer::timeout, start, [window, start]
     {
-        auto target = item->data(Qt::UserRole).value<QObject *>();
-        for (auto pane : window->panes)
-        {
-            if (pane == target)
-            {
-                leaveStartPage(window);
-                window->showPane(pane);
-                return;
-            }
-        }
-    };
-    QObject::connect(sessions, &QListWidget::itemClicked, window, select);
-    QObject::connect(sessions, &QListWidget::itemActivated, window, select);
-    auto timer = new QTimer(start);
-    QObject::connect(timer, &QTimer::timeout, start, [window, start, sessions]
-    {
-        if (window->closing || !window->isVisible()) { return; }
-        if (onStartPage(window)) { start->refreshPorts(); }
-        if (!sessions->isVisible()) { return; }
-        while (sessions->count() > window->tabs->count()) { delete sessions->takeItem(sessions->count() - 1); }
-        for (int i = 0; i < window->tabs->count(); ++i)
-        {
-            auto item = sessions->item(i);
-            if (!item) { item = new QListWidgetItem(sessions); }
-            const auto text = window->tabs->tabText(i);
-            const auto key = window->tabs->tabData(i);
-            if (item->text() != text || item->data(Qt::UserRole) != key)
-            {
-                item->setText(text);
-                item->setToolTip(text);
-                item->setData(Qt::UserRole, key);
-            }
-        }
-        if (!sessions->hasFocus()) { sessions->setCurrentRow(onStartPage(window) ? -1 : window->tabs->currentIndex()); }
-    });
-    timer->start(350);
+        if (!window->closing && window->isVisible() && onStartPage(window)) { start->refreshPorts(); }
+    }, Qt::QueuedConnection);
     resizeNavigation(window);
 }
 }

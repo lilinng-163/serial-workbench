@@ -1982,15 +1982,6 @@ Window::Window(Engine *owner, McpServer *service, const QString &path, Window *m
             else { newInstrument(destination, active ? active->channel.data() : nullptr); }
         });
     }
-    auto sessionsCaption = label("打开的页面", "navCaption");
-    railBody->addWidget(sessionsCaption);
-    auto sessions = new QListWidget();
-    sessions->setObjectName("navSessions");
-    sessions->setAccessibleName("打开的页面");
-    sessions->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    sessions->setTextElideMode(Qt::ElideRight);
-    sessions->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
-    railBody->addWidget(sessions, 8);
     railBody->addStretch(1);
     auto ai = new IconButton("spark", "AI 与 MCP");
     ai->setObjectName("navAI");

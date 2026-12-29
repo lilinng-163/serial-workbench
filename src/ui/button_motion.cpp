@@ -364,7 +364,7 @@ void ButtonMotion::paintEvent(QPaintEvent *)
     const QRectF bounds = QRectF(rect()).adjusted(1, 1, -1, -1);
     const bool navigation = button->objectName() == "sessionOptions"
         || (button->parentWidget() && button->parentWidget()->objectName() == "rail");
-    const bool pill = button->objectName() == "startConnect" || button->objectName() == "startShortcut";
+    const bool pill = button->objectName() == "startConnect";
     const qreal radius = pill ? bounds.height() / 2 : navigation ? 9.0 : qMin(7.0, bounds.height() / 3.0);
     const bool filled = button->objectName() == "primary" || button->objectName() == "addSerialControl"
         || button->objectName() == "serialMonitorSend";

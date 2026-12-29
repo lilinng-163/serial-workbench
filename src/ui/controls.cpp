@@ -456,23 +456,25 @@ QString Theme::stylesheet() const
         QFrame#rail { background: $side; border: none; border-right: 1px solid $line; }
         QWidget#startPage { background: $panel; }
         QLabel#navCaption { color: $muted; padding: 12px 12px 4px; font-size: 12px; font-weight: 500; }
-        QListWidget#navSessions { border: none; background: transparent; outline: none; padding: 0; }
-        QListWidget#navSessions::item { border: none; padding: 8px 12px; border-radius: 9px; color: $muted; }
-        QListWidget#navSessions::item:selected { color: $text; background: $panel; }
-        QListWidget#navSessions::item:hover { background: $hover; color: $text; }
         QLabel#startHeading { color: $text; font-size: 30px; font-weight: 600; padding: 6px 0 28px; }
         QFrame#connectComposer { background: $panel; border: 1px solid $line; border-radius: 24px; }
         QFrame#connectComposer QComboBox, QFrame#connectComposer QLineEdit, QFrame#connectComposer QSpinBox {
-            background: transparent; border: 1px solid transparent; border-radius: 12px; min-height: 28px; font-size: 16px;
+            background: transparent; border: none; border-radius: 11px; min-height: 30px; font-size: 16px;
+            padding: 5px 10px;
         }
-        QFrame#connectComposer QComboBox:focus, QFrame#connectComposer QLineEdit:focus, QFrame#connectComposer QSpinBox:focus { border-color: $stroke; }
-        QFrame#connectComposer QComboBox QLineEdit { background: transparent; border: none; padding: 0; }
-        QFrame#connectComposer QComboBox#startKind { background: $side; font-size: 14px; border-radius: 18px; min-height: 24px; }
+        QFrame#connectComposer QComboBox { padding-right: 28px; }
+        QFrame#connectComposer QComboBox:hover, QFrame#connectComposer QLineEdit:hover,
+        QFrame#connectComposer QSpinBox:hover { background: $side; }
+        QFrame#connectComposer QComboBox:focus, QFrame#connectComposer QLineEdit:focus,
+        QFrame#connectComposer QSpinBox:focus { background: $hover; border: none; padding-bottom: 5px; }
+        QFrame#connectComposer QComboBox QLineEdit, QFrame#connectComposer QComboBox QLineEdit:focus,
+        QFrame#connectComposer QComboBox QLineEdit:hover {
+            background: transparent; border: none; padding: 0; min-height: 0;
+        }
+        QFrame#connectComposer QComboBox#startKind { background: $side; font-size: 14px; border-radius: 16px; min-height: 26px; }
         QPushButton#startConnect { background: $text; color: $panel; border-radius: 20px; font-weight: 600; padding: 8px 20px; }
         QPushButton#startConnect:hover { background: $ink; color: $panel; }
-        QPushButton#startShortcut { background: $side; border: 1px solid transparent; border-radius: 18px; padding: 6px 16px; }
-        QPushButton#startShortcut:hover { background: $hover; border-color: $line; }
-        QPushButton#startShortcut:focus, QPushButton#startConnect:focus { border-color: $stroke; }
+        QPushButton#startConnect:focus { border-color: $stroke; }
         QWidget#workspace, QWidget#page { background: $panel; }
         QWidget#tabHeader { background: $panel; border: none; }
         QWidget#monitorToolbar { background: $panel; border-bottom: 1px solid $line; }

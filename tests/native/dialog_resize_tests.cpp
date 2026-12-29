@@ -109,6 +109,58 @@ private slots:
         window.close();
     }
 
+    void startPortPopupTracksDevices()
+    {
+        QTemporaryDir directory;
+        sw::Engine engine;
+        sw::McpServer mcp(&engine);
+        sw::Window window(&engine, &mcp, directory.filePath("ports.json"));
+        QJsonArray available;
+        window.portProvider = [&available] { return available; };
+        window.refreshPorts();
+        window.portTimer.setInterval(80);
+        window.resize(1260, 800);
+        window.show();
+        sw::showStartPage(&window);
+        auto port = window.findChild<QComboBox *>("startPort");
+        auto baud = window.findChild<QComboBox *>("startBaud");
+        QVERIFY(port && baud);
+        QVERIFY(!window.findChild<QWidget *>("navSessions"));
+        QVERIFY(!window.findChild<QWidget *>("startOptions"));
+        QVERIFY(!window.findChild<QWidget *>("startShortcut"));
+        QTest::qWait(200);
+        QCOMPARE(port->geometry().center().y(), baud->geometry().center().y());
+        QTest::mouseClick(port, Qt::LeftButton);
+        QTRY_VERIFY(port->view()->isVisible());
+        QCOMPARE(port->currentIndex(), -1);
+        QVERIFY(!port->model()->index(0, 0).flags().testFlag(Qt::ItemIsEnabled));
+        QTest::qWait(180);
+        capture(port->view()->window(), "empty-ports");
+        available = {QJsonObject {{"port", "COM42"}}, QJsonObject {{"port", "COM44"}}};
+        QTRY_COMPARE(port->count(), 2);
+        QVERIFY(port->view()->isVisible());
+        QTest::qWait(200);
+        auto row = port->model()->index(0, 0);
+        QVERIFY(row.flags().testFlag(Qt::ItemIsEnabled));
+        const auto position = port->view()->visualRect(row).center();
+        QVERIFY(port->view()->viewport()->rect().contains(position));
+        QTest::mouseMove(port->view()->viewport(), position);
+        QTest::qWait(250);
+        capture(port->view()->window(), "available-ports");
+        QTest::mouseClick(port->view()->viewport(), Qt::LeftButton, {}, position);
+        QTRY_COMPARE_WITH_TIMEOUT(port->currentText(), QString("COM42"), 1500);
+        baud->setFocus();
+        QTest::qWait(200);
+        capture(&window, "start-baud-focus");
+        available.removeFirst();
+        QTRY_COMPARE(port->currentIndex(), -1);
+        QCOMPARE(port->itemText(0), QString("COM44"));
+        QTest::mouseClick(port, Qt::LeftButton, {}, QPoint(port->width() - 14, port->height() / 2));
+        QTRY_VERIFY(port->view()->isVisible());
+        port->hidePopup();
+        QVERIFY(engine.channels.isEmpty());
+    }
+
     void independentNavigationAndParameters()
     {
         QTemporaryDir directory;
