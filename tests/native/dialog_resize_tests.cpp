@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "window.h"
-#include "start_page.h"
 #include "json_tools.h"
 #include "file_transfer_dialog.h"
 #include "update_dialog.h"
@@ -67,98 +66,54 @@ private slots:
         QApplication::setFont(sw::Theme::interfaceFont());
     }
 
-    void startPageNavigationAndDraft()
+    void groupedNavigationAndSshSubmit()
     {
         QTemporaryDir directory;
         sw::Engine engine;
         sw::McpServer mcp(&engine);
-        sw::Window window(&engine, &mcp, directory.filePath("start.json"));
+        sw::Window window(&engine, &mcp, directory.filePath("groups.json"));
         window.resize(1320, 840);
         window.show();
-        sw::showStartPage(&window);
-        auto start = window.findChild<QWidget *>("startPage");
-        auto kind = window.findChild<QComboBox *>("startKind");
-        auto host = window.findChild<QLineEdit *>("startHost");
-        auto go = window.findChild<QPushButton *>("startConnect");
-        QVERIFY(start && kind && host && go);
-        QTRY_VERIFY(start->isVisible() && !window.workspace->isVisible());
-        QVERIFY(window.rail->width() > 200);
-        window.showAiActivity({{"tool", "get_status"}, {"status", "ok"}});
-        QVERIFY(window.aiToast->isVisible());
-        kind->setCurrentIndex(4);
-        host->setText("example.invalid");
-        go->click();
-        QVERIFY(window.workspace->isVisible() && !start->isVisible());
-        QCOMPARE(window.protocol->currentIndex(), 4);
-        QCOMPARE(window.sshTarget->currentText(), QString("example.invalid"));
-        QVERIFY(engine.channels.isEmpty());
-        sw::showStartPage(&window);
-        window.resize(480, 640);
-        auto collapse = window.findChild<sw::IconButton *>("navCollapse");
-        QVERIFY(collapse);
-        collapse->click();
+        QVERIFY(!window.findChild<QWidget *>("startPage"));
+        auto create = window.findChild<sw::IconButton *>("navCreate");
+        auto debug = window.findChild<QToolButton *>("navDebug");
+        auto flash = window.findChild<sw::IconButton *>("rail_openocd");
+        auto wave = window.findChild<sw::IconButton *>("rail_waveform");
+        auto json = window.findChild<sw::IconButton *>("rail_json");
+        auto nav = window.findChild<sw::IconButton *>("workspaceNavigation");
+        QVERIFY(create && debug && flash && wave && json && nav);
+        QTRY_VERIFY(debug->isVisible() && flash->isVisible());
+        const auto origin = nav->mapTo(&window, QPoint());
+        debug->click();
+        QVERIFY(!flash->isVisible() && !wave->isVisible() && json->isVisible());
+        nav->click();
         QTRY_VERIFY(window.rail->isHidden());
-        collapse->click();
-        QVERIFY(!window.rail->isHidden());
-        auto open = window.findChild<sw::IconButton *>("rail_openocd");
-        QVERIFY(open);
-        open->click();
-        QTRY_VERIFY(!start->isVisible() && window.active->isInstrument());
-        QCOMPARE(window.active->instrument->kind, QString("openocd"));
+        QCOMPARE(nav->mapTo(&window, QPoint()), origin);
+        nav->click();
+        QTRY_COMPARE(window.rail->width(), 232);
+        QVERIFY(!flash->isVisible());
+        debug->click();
+        QVERIFY(flash->isVisible() && wave->isVisible());
+        create->click();
+        QCOMPARE(window.tabs->count(), 1);
+        QTRY_VERIFY(window.sidebar->isVisible());
+        window.protocol->setCurrentIndex(4);
+        window.sshTarget->setEditText("example.invalid");
+        QTest::qWait(260);
+        capture(&window, "ssh-direct");
+        // Observe submission without opening a network connection.
+        QObject::disconnect(window.connectButton, &QPushButton::clicked, &window, &sw::Window::connectionAction);
+        QSignalSpy submit(window.connectButton, &QPushButton::clicked);
+        QTest::keyClick(window.sshTarget->lineEdit(), Qt::Key_Return);
+        QTest::qWait(80);
+        QCOMPARE(submit.count(), 1);
         QVERIFY(engine.channels.isEmpty());
-        window.close();
-    }
-
-    void startPortPopupTracksDevices()
-    {
-        QTemporaryDir directory;
-        sw::Engine engine;
-        sw::McpServer mcp(&engine);
-        sw::Window window(&engine, &mcp, directory.filePath("ports.json"));
-        QJsonArray available;
-        window.portProvider = [&available] { return available; };
-        window.refreshPorts();
-        window.portTimer.setInterval(80);
-        window.resize(1260, 800);
-        window.show();
-        sw::showStartPage(&window);
-        auto port = window.findChild<QComboBox *>("startPort");
-        auto baud = window.findChild<QComboBox *>("startBaud");
-        QVERIFY(port && baud);
-        QVERIFY(!window.findChild<QWidget *>("navSessions"));
-        QVERIFY(!window.findChild<QWidget *>("startOptions"));
-        QVERIFY(!window.findChild<QWidget *>("startShortcut"));
-        QTest::qWait(200);
-        QCOMPARE(port->geometry().center().y(), baud->geometry().center().y());
-        QTest::mouseClick(port, Qt::LeftButton);
-        QTRY_VERIFY(port->view()->isVisible());
-        QCOMPARE(port->currentIndex(), -1);
-        QVERIFY(!port->model()->index(0, 0).flags().testFlag(Qt::ItemIsEnabled));
-        QTest::qWait(180);
-        capture(port->view()->window(), "empty-ports");
-        available = {QJsonObject {{"port", "COM42"}}, QJsonObject {{"port", "COM44"}}};
-        QTRY_COMPARE(port->count(), 2);
-        QVERIFY(port->view()->isVisible());
-        QTest::qWait(200);
-        auto row = port->model()->index(0, 0);
-        QVERIFY(row.flags().testFlag(Qt::ItemIsEnabled));
-        const auto position = port->view()->visualRect(row).center();
-        QVERIFY(port->view()->viewport()->rect().contains(position));
-        QTest::mouseMove(port->view()->viewport(), position);
-        QTest::qWait(250);
-        capture(port->view()->window(), "available-ports");
-        QTest::mouseClick(port->view()->viewport(), Qt::LeftButton, {}, position);
-        QTRY_COMPARE_WITH_TIMEOUT(port->currentText(), QString("COM42"), 1500);
-        baud->setFocus();
-        QTest::qWait(200);
-        capture(&window, "start-baud-focus");
-        available.removeFirst();
-        QTRY_COMPARE(port->currentIndex(), -1);
-        QCOMPARE(port->itemText(0), QString("COM44"));
-        QTest::mouseClick(port, Qt::LeftButton, {}, QPoint(port->width() - 14, port->height() / 2));
-        QTRY_VERIFY(port->view()->isVisible());
-        port->hidePopup();
-        QVERIFY(engine.channels.isEmpty());
+        flash->click();
+        QVERIFY(window.active->isInstrument());
+        QVERIFY(!window.sidebar->isVisible());
+        create->click();
+        QCOMPARE(window.tabs->count(), 3);
+        QVERIFY(!window.active->isInstrument() && window.sidebar->isVisible());
     }
 
     void independentNavigationAndParameters()
@@ -182,7 +137,7 @@ private slots:
         QTest::qWait(120);
         capture(&window, "receive-parameters");
         nav->click();
-        QTRY_COMPARE(window.rail->width(), 54);
+        QTRY_VERIFY(window.rail->isHidden());
         QVERIFY(panel->isVisible());
         window.resize(480, 640);
         QTRY_VERIFY(window.rail->isHidden() && nav->isVisible());
@@ -211,13 +166,13 @@ private slots:
         window.activate(window.tabs->currentIndex());
         QVERIFY(panel->isVisible());
         nav->click();
-        sw::showStartPage(&window);
+        window.newInstrument("waveform");
         QVERIFY(window.rail->isHidden() && panel->isHidden());
         window.resize(1320, 840);
-        QTRY_VERIFY(window.rail->isVisible() && window.rail->width() == 54);
+        QTRY_VERIFY(window.rail->isHidden());
         receive->click();
         QVERIFY(window.workspace->isVisible() && panel->isHidden());
-        QCOMPARE(window.rail->width(), 54);
+        QVERIFY(window.rail->isHidden());
         nav->click();
         QTRY_VERIFY(window.rail->width() == 232 && panel->isHidden());
     }
@@ -257,13 +212,13 @@ private slots:
 
         window.parameterToggle->click();
         window.parameterMotion.setCurrentTime(70);
-        sw::showStartPage(&window);
+        window.newConnection();
         QVERIFY(panel->isHidden());
         QCOMPARE(window.parameterMotion.state(), QAbstractAnimation::Stopped);
         QCOMPARE(window.centralWidget()->layout()->contentsMargins().right(), 0);
         QApplication::setEffectEnabled(Qt::UI_General, false);
         window.toggleNavigation();
-        QCOMPARE(window.rail->width(), 54);
+        QVERIFY(window.rail->isHidden());
         QCOMPARE(window.navigationMotion.state(), QAbstractAnimation::Stopped);
     }
 

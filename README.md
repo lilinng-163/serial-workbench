@@ -15,7 +15,7 @@
   <p><a href="https://github.com/lilinng-163/serial-workbench/releases/latest">Download</a> · <a href="#quick-start">Quick start</a> · <a href="#ai--mcp">AI / MCP</a> · <a href="#documentation">Documentation</a> · <a href="https://github.com/lilinng-163/serial-workbench/issues">Issues</a></p>
 </div>
 
-![Connection home screen and workspace navigation](docs/images/home-light.png)
+![Receive workspace with grouped navigation](docs/images/home-light.png)
 
 ## Why Serial Workbench?
 
@@ -44,7 +44,7 @@ Built with **Qt 6 and C++17**. The Windows application and its native MCP bridge
 <table>
   <tr>
     <td width="50%"><img src="docs/images/ssh-terminal.png" alt="Dedicated SSH terminal with scrollback"><br><strong>SSH terminal</strong> · scrollback with sample output</td>
-    <td width="50%"><img src="docs/images/home-dark.png" alt="Dark home screen"><br><strong>Dark mode</strong> · connection shortcuts and open pages</td>
+    <td width="50%"><img src="docs/images/home-dark.png" alt="Dark receive workspace"><br><strong>Dark mode</strong> · grouped tools and connection settings</td>
   </tr>
   <tr>
     <td><img src="docs/images/json.png" alt="JSON data inspector"><br><strong>JSON inspector</strong> · structured demo data</td>
@@ -79,7 +79,7 @@ Startup update checks retry after 5, 15 and 60 seconds if both feeds fail, and o
 
 ## Quick start
 
-Select **快速上手** on the home screen or press **F1** to open the in-app tutorial. You can launch a demo waveform without hardware.
+Select **快速上手** in the connection panel or press **F1** to open the in-app tutorial. You can launch a demo waveform without hardware.
 
 1. Install or extract the application, then launch **Serial Workbench**. It does not connect to hardware automatically.
 2. Choose **串口 / TCP 客户端 / TCP 服务端 / UDP / SSH**, fill in the connection parameters and connect.
@@ -102,7 +102,7 @@ When changing a parser through MCP, include matching HEX `sample_chunks` in `set
 
 ### Workspace navigation
 
-Select the lightning logo or **新建连接** to return home. Choose a port and baud rate for a serial connection, or select a network protocol. SSH and UDP open the full connection form before connecting. Use the sidebar for tools and the top tabs to switch between open pages. The port list shows an empty state when no serial devices are detected and updates when you plug one in. Use **+** in the tab bar for a separate instance of a tool. The top-left button controls navigation. On a receive page, **连接参数** (a plug icon in narrow windows) opens the right panel. In narrow windows it overlays the receive area. Click the dimmed area to dismiss it. You can reverse the panel and wide navigation transitions with another click. Switching pages closes it, and returning leaves it closed. OpenOCD and other tools have their own settings on the page. In narrow receive views, the filter moves below the toolbar.
+The app opens directly in the workspace. Select **新建连接** to choose a protocol and enter connection details in the right panel. For SSH, enter a host alias or address and press Enter to connect. Authentication and host key prompts still appear when needed. Sidebar groups for connections and control, debugging and analysis, and data viewers collapse independently. Use the tabs at the top to switch pages. Use **+** in the tab bar for a separate instance of a tool. The top-left button controls navigation. On a receive page, **连接参数** (a plug icon in narrow windows) opens the right panel. In narrow windows it overlays the receive area. Click the dimmed area to dismiss it. You can reverse the panel and wide navigation transitions with another click. Switching pages closes it, and returning leaves it closed. OpenOCD and other tools have their own settings on the page. In narrow receive views, the filter moves below the toolbar.
 
 ### Theme color
 

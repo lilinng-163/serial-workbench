@@ -454,27 +454,18 @@ QString Theme::stylesheet() const
         QLabel#agentLogo { background: transparent; border: none; }
         QFrame#sidebar, QScrollArea#parameterScroll { background: $side; }
         QFrame#rail { background: $side; border: none; border-right: 1px solid $line; }
-        QWidget#startPage { background: $panel; }
-        QLabel#navCaption { color: $muted; padding: 12px 12px 4px; font-size: 12px; font-weight: 500; }
-        QLabel#startHeading { color: $text; font-size: 30px; font-weight: 600; padding: 6px 0 28px; }
-        QFrame#connectComposer { background: $panel; border: 1px solid $line; border-radius: 24px; }
-        QFrame#connectComposer QComboBox, QFrame#connectComposer QLineEdit, QFrame#connectComposer QSpinBox {
-            background: transparent; border: none; border-radius: 11px; min-height: 30px; font-size: 16px;
-            padding: 5px 10px;
-        }
-        QFrame#connectComposer QComboBox { padding-right: 28px; }
-        QFrame#connectComposer QComboBox:hover, QFrame#connectComposer QLineEdit:hover,
-        QFrame#connectComposer QSpinBox:hover { background: $side; }
-        QFrame#connectComposer QComboBox:focus, QFrame#connectComposer QLineEdit:focus,
-        QFrame#connectComposer QSpinBox:focus { background: $hover; border: none; padding-bottom: 5px; }
-        QFrame#connectComposer QComboBox QLineEdit, QFrame#connectComposer QComboBox QLineEdit:focus,
-        QFrame#connectComposer QComboBox QLineEdit:hover {
-            background: transparent; border: none; padding: 0; min-height: 0;
-        }
-        QFrame#connectComposer QComboBox#startKind { background: $side; font-size: 14px; border-radius: 16px; min-height: 26px; }
-        QPushButton#startConnect { background: $text; color: $panel; border-radius: 20px; font-weight: 600; padding: 8px 20px; }
-        QPushButton#startConnect:hover { background: $ink; color: $panel; }
-        QPushButton#startConnect:focus { border-color: $stroke; }
+        QLabel#navTitle { font-family: "Segoe UI"; font-size: 16px; font-weight: 600; }
+        QScrollArea#navTools, QWidget#navList, QWidget#navChildren { background: $side; border: none; }
+        QToolButton[navGroup="true"] { background: transparent; border: none; color: $muted;
+            font-size: 13px; padding: 2px 6px; border-radius: 8px; text-align: left; }
+        QToolButton[navGroup="true"]:hover { background: $hover; color: $text; }
+        QFrame#sidebar QComboBox, QFrame#sidebar QLineEdit, QFrame#sidebar QSpinBox {
+            border: 1px solid transparent; min-height: 24px; padding: 5px 9px; }
+        QFrame#sidebar QComboBox { padding-right: 26px; }
+        QFrame#sidebar QComboBox:focus, QFrame#sidebar QLineEdit:focus, QFrame#sidebar QSpinBox:focus {
+            border: 1px solid $edge; padding-bottom: 5px; }
+        QFrame#sidebar QComboBox QLineEdit, QFrame#sidebar QComboBox QLineEdit:focus {
+            background: transparent; padding: 0; border: none; min-height: 0; }
         QWidget#workspace, QWidget#page { background: $panel; }
         QWidget#tabHeader { background: $panel; border: none; }
         QWidget#monitorToolbar { background: $panel; border-bottom: 1px solid $line; }
@@ -1059,11 +1050,11 @@ void IconButton::leaveEvent(QEvent *event)
 void IconButton::paintEvent(QPaintEvent *)
 {
     QPainter p(this);
-    const bool onRail = parentWidget() && parentWidget()->objectName() == "rail";
+    const bool onRail = property("destination").isValid()
+        || (parentWidget() && parentWidget()->objectName() == "rail");
     const bool selected = isChecked() || (hasFocus() && property("keyboardFocus").toBool());
     if (onRail || objectName() == "sessionOptions")
     {
-        const bool brand = objectName() == "navBrand";
         const bool create = objectName() == "navCreate";
         const qreal expansion = onRail ? qBound(0.0, (width() - 36) / 176.0, 1.0)
                                        : (width() > 60 ? 1.0 : 0.0);
@@ -1078,7 +1069,7 @@ void IconButton::paintEvent(QPaintEvent *)
             p.setBrush(fill);
             p.drawRoundedRect(rect(), 10, 10);
         }
-        const qreal extent = (brand ? 30.0 : 19.0) - (isDown() ? 2.0 : 0.0);
+        const qreal extent = 19.0 - (isDown() ? 2.0 : 0.0);
         const qreal center = 18 + 4 * expansion;
         drawIcon(p, glyph, QRectF(center - extent / 2.0, (height() - extent) / 2.0, extent, extent),
                  selected ? theme.accentText : ink, rotation);
@@ -1086,11 +1077,10 @@ void IconButton::paintEvent(QPaintEvent *)
         {
             p.setOpacity(qBound(0.0, (expansion - 0.38) / 0.62, 1.0));
             auto labelFont = Theme::interfaceFont();
-            if (brand) { labelFont.setFamily("Segoe UI"); labelFont.setPixelSize(17); }
-            if (brand || create || selected) { labelFont.setWeight(QFont::DemiBold); }
+            if (create || selected) { labelFont.setWeight(QFont::DemiBold); }
             p.setFont(labelFont);
             p.setPen(ink);
-            p.drawText(QRect(44, 0, 180, height()), Qt::AlignVCenter | Qt::AlignLeft, toolTip());
+            p.drawText(QRect(42, 0, 180, height()), Qt::AlignVCenter | Qt::AlignLeft, toolTip());
         }
         return;
     }

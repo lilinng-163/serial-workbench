@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include "window.h"
-#include "start_page.h"
+#include "navigation.h"
 #include "window_chrome.h"
 #include "instrument_config.h"
 #include "serial_control_panel.h"
@@ -1931,34 +1931,55 @@ Window::Window(Engine *owner, McpServer *service, const QString &path, Window *m
     rail->setObjectName("rail");
     rail->setFixedWidth(54);
     auto railBody = new QVBoxLayout(rail);
-    railBody->setContentsMargins(9, 12, 9, 12);
+    railBody->setContentsMargins(9, 4, 9, 10);
     railBody->setSpacing(3);
-    auto home = new IconButton("lightning", "Serial Workbench");
-    home->setObjectName("navBrand");
-    home->setAccessibleName("Serial Workbench 首页");
-    railBody->addWidget(home);
-    connect(home, &QAbstractButton::clicked, this, [this] { showStartPage(this); });
+    auto brandRow = new QWidget();
+    brandRow->setFixedHeight(44);
+    auto brand = new QWidget(brandRow);
+    brand->setObjectName("navBrand");
+    brand->setGeometry(40, 0, 172, 44);
+    auto brandLayout = new QHBoxLayout(brand);
+    brandLayout->setContentsMargins(0, 0, 0, 0);
+    brandLayout->setSpacing(5);
+    auto logo = new QLabel();
+    logo->setPixmap(QIcon(":/brand/lightning.svg").pixmap(23, 23));
+    brandLayout->addWidget(logo);
+    brandLayout->addWidget(label("Serial Workbench", "navTitle"), 1);
+    railBody->addWidget(brandRow);
     auto create = new IconButton("plus", "新建连接");
     create->setObjectName("navCreate");
     railBody->addWidget(create);
-    connect(create, &QAbstractButton::clicked, this, [this] { showStartPage(this); });
-    auto toolsCaption = label("工具", "navCaption");
-    railBody->addWidget(toolsCaption);
-    // Jump to an existing tool first. The + menu always creates a separate tab.
-    const QList<QPair<QString, QString>> destinations {
-        {"receive", "收发工作台"}, {"openocd", "OpenOCD"}, {"waveform", "数值波形"},
-        {"control", "串口控制"}, {"json", "JSON"}, {"xml", "XML"}, {"model3d", "3D 模型"}
-    };
-    for (const auto &[kind, title] : destinations)
+    connect(create, &QAbstractButton::clicked, this, [this]
+    {
+        if (!active || active->isInstrument() || active->channel || active->property("draftOpened").toBool())
+        {
+            newConnection();
+        }
+        active->setProperty("draftOpened", true);
+        parameterToggle->setChecked(true);
+        protocol->setFocus();
+    });
+
+    auto tools = new QScrollArea();
+    tools->setObjectName("navTools");
+    tools->setWidgetResizable(true);
+    tools->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    auto list = new QWidget();
+    list->setObjectName("navList");
+    auto groups = new QVBoxLayout(list);
+    groups->setContentsMargins(0, 0, 0, 0);
+    groups->setSpacing(2);
+    tools->setWidget(list);
+    railBody->addWidget(tools, 1);
+    auto addTool = [this](QVBoxLayout *group, const QString &kind, const QString &title)
     {
         auto shortcut = new IconButton(kind == "receive" ? kind : instrumentIconName(kind), title);
         shortcut->setObjectName("rail_" + kind);
         shortcut->setProperty("destination", kind);
         shortcut->setCheckable(true);
-        railBody->addWidget(shortcut);
+        group->addWidget(shortcut);
         connect(shortcut, &QAbstractButton::clicked, this, [this, destination = kind, shortcut]
         {
-            leaveStartPage(this);
             const auto matches = [&](Pane *page)
             {
                 return page && (page->instrument ? page->instrument->kind == destination : destination == "receive");
@@ -1981,8 +2002,18 @@ Window::Window(Engine *owner, McpServer *service, const QString &path, Window *m
             if (destination == "receive") { newConnection(); }
             else { newInstrument(destination, active ? active->channel.data() : nullptr); }
         });
-    }
-    railBody->addStretch(1);
+    };
+    auto connections = addNavigationGroup(groups, "navConnections", "连接与控制");
+    addTool(connections, "receive", "收发工作台");
+    addTool(connections, "control", "串口控制");
+    auto debug = addNavigationGroup(groups, "navDebug", "调试与分析");
+    addTool(debug, "openocd", "OpenOCD");
+    addTool(debug, "waveform", "数值波形");
+    auto data = addNavigationGroup(groups, "navData", "数据查看");
+    addTool(data, "json", "JSON");
+    addTool(data, "xml", "XML");
+    addTool(data, "model3d", "3D 模型");
+    groups->addStretch();
     auto ai = new IconButton("spark", "AI 与 MCP");
     ai->setObjectName("navAI");
     railBody->addWidget(ai);
@@ -2015,7 +2046,7 @@ Window::Window(Engine *owner, McpServer *service, const QString &path, Window *m
     }
     connect(parameterToggle, &QAbstractButton::toggled, this, [this](bool open)
     {
-        if (parameterToggle->isVisible() && !onStartPage(this)) { movePanel(parameterMotion, open); }
+        if (parameterToggle->isVisible()) { movePanel(parameterMotion, open); }
         arrangeParameters();
     });
     auto side = new QVBoxLayout(sidebar);
@@ -2128,7 +2159,7 @@ Window::Window(Engine *owner, McpServer *service, const QString &path, Window *m
     sshTarget = combo({}, {}, true);
     sshTarget->setObjectName("sshHost");
     sshTarget->setInsertPolicy(QComboBox::NoInsert);
-    sshTarget->lineEdit()->setPlaceholderText("选择配置或输入地址");
+    sshTarget->lineEdit()->setPlaceholderText("输入地址，回车连接");
     sshTarget->view()->setMinimumWidth(320);
     connect(sshTarget->lineEdit(), &QLineEdit::textChanged, this, [this](const QString &text)
     {
@@ -2141,16 +2172,16 @@ Window::Window(Engine *owner, McpServer *service, const QString &path, Window *m
     sshBody->addWidget(sshTarget);
     sshBody->addWidget(label("用户名（可选）", "muted"));
     sshUser = new QLineEdit();
-    sshUser->setPlaceholderText("User");
+    sshUser->setPlaceholderText("默认用户名");
     sshBody->addWidget(sshUser);
     sshBody->addWidget(label("端口（可选）", "muted"));
     sshPort = new QLineEdit();
-    sshPort->setPlaceholderText("Port / 22");
+    sshPort->setPlaceholderText("默认 22");
     sshPort->setValidator(new QIntValidator(1, 65535, sshPort));
     sshBody->addWidget(sshPort);
     sshBody->addWidget(label("私钥文件（可选）", "muted"));
     sshIdentity = new QLineEdit();
-    sshIdentity->setPlaceholderText("IdentityFile");
+    sshIdentity->setPlaceholderText("私钥路径");
     sshBody->addWidget(sshIdentity);
     for (auto edit : {sshUser, sshPort, sshIdentity})
     {
@@ -2198,6 +2229,19 @@ Window::Window(Engine *owner, McpServer *service, const QString &path, Window *m
     connectButton->setMinimumHeight(40);
     connect(connectButton, &QPushButton::clicked, this, &Window::connectionAction);
     side->addWidget(connectButton);
+    // Editable combos may emit returnPressed twice for a single key event.
+    auto sshSubmit = new QTimer(sshPanel);
+    sshSubmit->setSingleShot(true);
+    connect(sshSubmit, &QTimer::timeout, this, [this]
+    {
+        if (protocol->currentIndex() != 4 || !sshTarget->isVisible()
+            || sshTarget->currentText().trimmed().isEmpty()) { return; }
+        if (active && !active->isInstrument() && !active->channel) { connectButton->click(); }
+    });
+    for (auto edit : {sshTarget->lineEdit(), sshUser, sshPort, sshIdentity})
+    {
+        connect(edit, &QLineEdit::returnPressed, sshSubmit, [sshSubmit] { sshSubmit->start(0); });
+    }
     auto quickStart = button("快速上手", "quickStartButton");
     quickStart->setProperty("variant", "outline");
     quickStart->setToolTip("查看入门教程（F1）");
@@ -2294,9 +2338,8 @@ Window::Window(Engine *owner, McpServer *service, const QString &path, Window *m
     });
     header->addWidget(plus);
     header->addStretch();
-    auto navigation = new IconButton("sidebar", "展开或收起导航");
+    auto navigation = new IconButton("sidebar", "展开或收起导航", root);
     navigation->setObjectName("workspaceNavigation");
-    header->insertWidget(0, navigation);
     header->addWidget(parameterToggle);
     connect(navigation, &QAbstractButton::clicked, this, &Window::toggleNavigation);
     if (primary)
@@ -2550,7 +2593,7 @@ Window::Window(Engine *owner, McpServer *service, const QString &path, Window *m
     portTimer.setInterval(500);
     connect(&portTimer, &QTimer::timeout, this, &Window::refreshPorts);
     portTimer.start();
-    installStartPage(this);
+    resizeNavigation(this);
     port->setFocus();
     if (!primary)
     {
@@ -2715,7 +2758,7 @@ void Window::positionAiToast()
     }
     aiToast->adjustSize();
     aiToast->move(qMax(8, centralWidget()->width() - aiToast->width() - 14),
-        onStartPage(this) ? 60 : tabHeader->height() + 52);
+        tabHeader->height() + 52);
 }
 
 void Window::openAiAudit()
@@ -3067,7 +3110,6 @@ void Window::activate(int index)
         const QSignalBlocker blocker(parameterToggle);
         parameterMotion.stop();
         parameterToggle->setChecked(false);
-        leaveStartPage(this);
     }
     active = pane;
     stack->setCurrentWidget(pane);
@@ -3214,7 +3256,7 @@ void Window::protocolChanged()
     }
     configStack->setCurrentIndex(index == 0 ? 0 : index == 4 ? 2 : 1);
     connectionHint->setText(index == 4
-        ? "读取 ~/.ssh/config 中的主机别名\n使用系统密钥或代理登录"
+        ? "支持 ~/.ssh/config 别名\n使用系统密钥或代理登录"
         : QString());
     connectionHint->setVisible(index == 4);
     for (auto widget : QList<QWidget *> {remoteLabel, host, remotePort})
@@ -3590,7 +3632,6 @@ void Window::updateStatus()
         return;
     }
     auto channel = active->channel;
-    if (channel && onStartPage(this) && channel->id != property("startChannel").toString()) { leaveStartPage(this); }
     auto parameterChannel = parameterPane ? parameterPane->channel.data() : nullptr;
     const bool serialScript = parameterPane && parameterPane->supportsScript() && protocol->currentIndex() == 0;
     scriptControls->setVisible(serialScript);
@@ -4062,21 +4103,8 @@ void Window::arrangeParameters()
     const int available = centralWidget()->width() - (rail->isHidden() ? 0 : rail->width());
     const int reserve = qMax(420, workspace->minimumSizeHint().width());
     const bool narrow = available < qMax(840, reserve + 230);
-    // Secondary tools stay available through the + menu in short windows.
-    for (auto item : rail->findChildren<IconButton *>())
-    {
-        const auto destination = item->property("destination").toString();
-        if (destination == "control" || destination == "waveform")
-        {
-            item->setVisible(height() >= 390);
-        }
-        if (destination == "json" || destination == "xml" || destination == "model3d")
-        {
-            item->setVisible(height() >= 460);
-        }
-    }
     const bool moving = parameterMotion.state() == QAbstractAnimation::Running;
-    const bool show = active && !active->isInstrument() && !onStartPage(this)
+    const bool show = active && !active->isInstrument()
         && (parameterToggle->isChecked() || moving);
     const int maximum = qMax(220, available - 10 - (narrow ? 54 : reserve));
     const int visibleWidth = qBound(220, parameterWidth, maximum);
@@ -4104,7 +4132,7 @@ void Window::arrangeParameters()
     body->activate();
     if (narrow && show)
     {
-        auto nav = tabHeader->findChild<IconButton *>("workspaceNavigation");
+        auto nav = centralWidget()->findChild<IconButton *>("workspaceNavigation");
         const int start = centralWidget()->width() - available;
         const QRect area(start, 0, available - reveal + 10, centralWidget()->height());
         const QRect navigation(nav->mapTo(centralWidget(), QPoint()), nav->size());

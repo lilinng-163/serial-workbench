@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include "window.h"
-#include "start_page.h"
 #include "window_chrome.h"
 #include "agent_skill.h"
 #include "usage_guide.h"
@@ -236,9 +235,12 @@ int main(int argc, char *argv[])
     else
     {
         const auto initialView = parser.value("view");
-        if (!parser.isSet("demo") && (initialView.isEmpty() || initialView == "dark" || initialView == "narrow"))
+        if (!parser.isSet("demo") && window.width() >= 1100 && (initialView.isEmpty() || initialView == "dark"))
         {
-            sw::showStartPage(&window);
+            if (window.active && !window.active->isInstrument() && !window.active->channel)
+            {
+                window.parameterToggle->setChecked(true);
+            }
         }
         window.show();
     }
