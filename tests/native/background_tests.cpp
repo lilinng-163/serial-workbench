@@ -223,6 +223,10 @@ private slots:
             QCOMPARE(window.receiveBackground.positionY, 10);
             QCOMPARE(window.settingsDialog->findChild<QLabel *>("windowBackgroundPositionXValue")->text(), QString("20%"));
             window.settingsDialog->hide();
+            window.resize(1440, 900);
+            window.parameterToggle->click();
+            QTRY_VERIFY(window.sidebar->isVisible());
+            QTRY_COMPARE(window.parameterMotion.state(), QAbstractAnimation::Stopped);
             QCOMPARE(corner(window.sidebar), QColor(Qt::green));
             QCOMPARE(corner(window.active->log->viewport()), QColor(Qt::green));
             QVERIFY(window.importBackground(true, receiveImage));
@@ -239,8 +243,10 @@ private slots:
             QVERIFY(window.active->terminal->text().contains("green"));
             window.applyTheme(true);
             window.resize(1000, 700);
+            QTRY_COMPARE(corner(window.sidebar), window.theme.sidebar);
+            window.resize(1280, 700);
+            QTRY_COMPARE(corner(window.sidebar), QColor(Qt::green));
             QVERIFY(corner(window.active->terminal).red() > 240);
-            QCOMPARE(corner(window.sidebar), QColor(Qt::green));
             const auto captured = qEnvironmentVariable("SW_BACKGROUND_CAPTURE_DIR");
             if (!captured.isEmpty())
             {
@@ -284,6 +290,10 @@ private slots:
         QVERIFY(reset);
         reset->click();
         restored.settingsDialog->hide();
+        restored.resize(1440, 900);
+        restored.parameterToggle->click();
+        QTRY_VERIFY(restored.sidebar->isVisible());
+        QTRY_COMPARE(restored.parameterMotion.state(), QAbstractAnimation::Stopped);
         QVERIFY(restored.receiveBackgroundImage.isNull());
         QCOMPARE(restored.receiveBackground.positionX, 50);
         QCOMPARE(restored.receiveBackground.positionY, 50);

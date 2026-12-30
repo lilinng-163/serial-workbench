@@ -67,6 +67,7 @@ public:
     qint64 viewStart = 0;
     Instrument *instrument = nullptr;
     QString sourceKey;
+    QPointer<Pane> pendingSource;
     QString pageTitle;
     QWidget *monitorPage = nullptr;
     IconButton *modeButton = nullptr;
@@ -189,7 +190,10 @@ public:
     IconButton *parameterToggle;
     QWidget *parameterGrip = nullptr;
     int parameterWidth = 246;
-    bool parametersVisible = true;
+    bool navigationCollapsed = false;
+    QVariantAnimation navigationMotion;
+    QVariantAnimation parameterMotion;
+    void toggleNavigation();
     Combo *protocol;
     Combo *port;
     Combo *baud;
@@ -249,6 +253,9 @@ public:
     QLabel *mcpSummary = nullptr;
     QList<Pane *> panes;
     Pane *active = nullptr;
+    QTreeWidget *deviceTree = nullptr;
+    Pane *openTool(const QString &kind, Pane *source);
+    void syncNavigationSelection();
     QPointer<Pane> parameterPane;
     QJsonObject parameterConfig;
 

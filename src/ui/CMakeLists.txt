@@ -4,6 +4,8 @@
 # registration present in both executables.
 add_library(workbench_ui OBJECT
     window.cpp
+    navigation.cpp
+    navigation.h
     window.h
     mcp_ui.cpp
     background_image.cpp

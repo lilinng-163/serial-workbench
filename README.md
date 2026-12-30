@@ -15,7 +15,7 @@
   <p><a href="https://github.com/lilinng-163/serial-workbench/releases/latest">Download</a> · <a href="#quick-start">Quick start</a> · <a href="#ai--mcp">AI / MCP</a> · <a href="#documentation">Documentation</a> · <a href="https://github.com/lilinng-163/serial-workbench/issues">Issues</a></p>
 </div>
 
-![Waveform workspace with four live readouts](docs/images/workspace-light.png)
+![Receive workspace with grouped navigation](docs/images/home-light.png)
 
 ## Why Serial Workbench?
 
@@ -44,7 +44,7 @@ Built with **Qt 6 and C++17**. The Windows application and its native MCP bridge
 <table>
   <tr>
     <td width="50%"><img src="docs/images/ssh-terminal.png" alt="Dedicated SSH terminal with scrollback"><br><strong>SSH terminal</strong> · scrollback with sample output</td>
-    <td width="50%"><img src="docs/images/workspace-dark.png" alt="Dark theme receive workspace"><br><strong>Dark workspace</strong> · connections and receive logs</td>
+    <td width="50%"><img src="docs/images/home-dark.png" alt="Dark receive workspace"><br><strong>Dark mode</strong> · grouped tools and connection settings</td>
   </tr>
   <tr>
     <td><img src="docs/images/json.png" alt="JSON data inspector"><br><strong>JSON inspector</strong> · structured demo data</td>
@@ -62,7 +62,7 @@ Screenshots are captured from the application using generated example data and l
 
 **[Download the latest release →](https://github.com/lilinng-163/serial-workbench/releases/latest)**
 
-v0.15.50 streamlines MCP to 11 tools with full legacy compatibility, adds full AI control over all 13 OpenOCD operations plus 7-file cross-platform script export, enables direct inline search in OpenOCD dropdowns, and fixes first-launch update checks. [Release notes](docs/releases/0.15.50.md).
+v0.15.51 groups serial tools and OpenOCD boards by device, synchronizes sidebar and tab selection, and adds read-only OpenOCD preflight checks and job diagnostics. [Release notes](docs/releases/0.15.51.md).
 
 | Package | Use it when… |
 | --- | --- |
@@ -79,7 +79,7 @@ Startup update checks retry after 5, 15 and 60 seconds if both feeds fail, and o
 
 ## Quick start
 
-Select **快速上手** in the connection sidebar or press **F1** to open the in-app tutorial. You can launch a demo waveform without hardware.
+Select **快速上手** in the connection panel or press **F1** to open the in-app tutorial. You can launch a demo waveform without hardware.
 
 1. Install or extract the application, then launch **Serial Workbench**. It does not connect to hardware automatically.
 2. Choose **串口 / TCP 客户端 / TCP 服务端 / UDP / SSH**, fill in the connection parameters and connect.
@@ -99,6 +99,10 @@ No device nearby? Select **Demo · 演示波形** as a waveform data source, or 
 MCP clients use a streamlined set of **11 action-based tools** (with full backward compatibility for legacy tool names): `search_logs` for native GUI search, `frame_script` to inspect, validate and apply serial parsers, `model_3d` for 3D telemetry views, and `openocd_inspect` / `openocd_control` / `openocd_rtt` for complete OpenOCD hardware control and cross-platform script export. Writes require AI control permission and a current revision; unsaved GUI edits are protected. The installer preselects skill components for detected Agents; Settings → AI / MCP → Agent 接入 → 配置 skill can install or update them later. Startup and port changes check Agent MCP addresses without rewriting configuration. See [Agent integration](docs/agent-integration.md).
 
 When changing a parser through MCP, include matching HEX `sample_chunks` in `set_frame_script` to update the GUI trial inputs too. Validate them offline first; unsaved trial edits are protected. The script editor uses the shared skill/guide workflow and no longer has a separate AI prompt window.
+
+### Workspace navigation
+
+The app opens directly in the workspace. Select **新建连接** to choose a protocol and enter connection details in the right panel. For SSH, enter a host alias or address and press Enter to connect. Authentication and host key prompts still appear when needed. Expand a connection under **串口** to open its receive page, serial control, waveform, JSON, XML or 3D tools. The tree follows the selected data source. Each board under **OpenOCD** has its own tab with separate shortcuts to flashing and RTT logs. Selecting a tab highlights the matching device and tool. Right-click an open item to rename or close its tab. Use **+** in the tab bar for a separate instance of a tool. The top-left button controls navigation. On a receive page, **连接参数** (a plug icon in narrow windows) opens the right panel. In narrow windows it overlays the receive area. Click the dimmed area to dismiss it. You can reverse the panel and wide navigation transitions with another click. Switching pages closes it, and returning leaves it closed. OpenOCD and other tools have their own settings on the page. In narrow receive views, the filter moves below the toolbar.
 
 ### Theme color
 
@@ -239,9 +243,11 @@ The application provides **25 client adapters** and **16 skill installation targ
 | List or search the native GUI display | `search_logs` (`action=list_views\|search`) — shares case, whole-word, regex and logical switches with the GUI |
 | Inspect, test or apply a C-style serial parser | `frame_script` (`action=get\|validate\|set`) — `set` requires AI control and current revision |
 | Full 3D telemetry view lifecycle & PNG capture | `model_3d` (`action=list\|open\|state\|configure\|capture\|export\|import`) |
-| Read-only OpenOCD inspection & script preview | `openocd_inspect` (`action=list_views\|list_configs\|state\|preview\|export_config\|preview_scripts`) |
+| Read-only OpenOCD inspection & script preview | `openocd_inspect` (`action=list_views\|list_configs\|state\|preflight\|preview\|export_config\|preview_scripts`) |
 | Complete OpenOCD control & 7-file script export | `openocd_control` (`action=create\|close\|configure\|import_config\|start\|cancel\|export_scripts`) — all 13 operations including persistent GDB/Telnet/Tcl `server`, `erase`, `read`, `verify`, `probe`, `custom`, `rtt`; requires OpenOCD access & AI control |
 | Read or search OpenOCD RTT logs | `openocd_rtt` (`action=read\|search`) — independent cursors and GUI-synced search |
+
+Use `openocd_inspect(action="preflight", view_id=..., operation="flash")` to validate the local plan and check page and probe conflicts within this instance. The GUI preview and API show inclusive BIN ranges. Overlapping segments are rejected. This checks neither hardware nor port availability. After failure, inspect `state.diagnosis` and the log for troubleshooting hints.
 
 All legacy granular tool names remain accepted by the server for backward compatibility.
 

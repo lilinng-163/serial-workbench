@@ -27,10 +27,11 @@ QString resolveOpenOcdAction(const QString &toolName, const QJsonObject &argumen
         if (action == "list_views") { return "list_openocd_views"; }
         if (action == "list_configs") { return "list_openocd_configs"; }
         if (action == "state") { return "get_openocd_state"; }
+        if (action == "preflight") { return "preflight_openocd"; }
         if (action == "preview") { return "preview_openocd"; }
         if (action == "export_config") { return "export_openocd_configuration"; }
         if (action == "preview_scripts") { return "preview_openocd_scripts"; }
-        fail("openocd_inspect.action 应为 list_views、list_configs、state、preview、export_config 或 preview_scripts");
+        fail("openocd_inspect.action 应为 list_views、list_configs、state、preflight、preview、export_config 或 preview_scripts");
     }
     if (toolName == "openocd_control")
     {
@@ -124,6 +125,47 @@ QJsonObject McpServer::openOcdTool(const QString &rawName, const QJsonObject &ar
             service->setRttFilter(patchedSearchFilter(service->rttFilter(), arguments["filter"].toObject()));
         }
         return service->searchRtt(int(offset), int(limit), arguments["snapshot"].toString());
+    }
+    if (name == "preflight_openocd")
+    {
+        if (!arguments["operation"].isString()) { fail("preflight 必须明确指定 operation"); }
+        const auto op = arguments["operation"].toString();
+        QJsonObject result {{"view_id", service->viewId}, {"revision", service->revision()},
+            {"operation", op}, {"ok", false}, {"hardware_checked", false}};
+        QJsonArray issues;
+        if (service->busy())
+        {
+            issues.append(QJsonObject {{"code", "busy"}, {"message", "当前页面已有运行中的任务"}});
+        }
+        QJsonObject plan;
+        try
+        {
+            plan = service->preview(op);
+        }
+        catch (const std::runtime_error &exception)
+        {
+            issues.append(QJsonObject {{"code", "invalid_plan"}, {"message", QString::fromUtf8(exception.what())}});
+        }
+        if (!plan.isEmpty())
+        {
+            result["writes_flash"] = plan["writes_flash"];
+            result["touches_hardware"] = plan["touches_hardware"];
+            result["binary_ranges"] = plan["binary_ranges"].toArray();
+            if (plan["touches_hardware"].toBool())
+            {
+                try
+                {
+                    engine->checkOpenOcdProbe(service);
+                }
+                catch (const std::runtime_error &exception)
+                {
+                    issues.append(QJsonObject {{"code", "probe_conflict"}, {"message", QString::fromUtf8(exception.what())}});
+                }
+            }
+        }
+        result["issues"] = issues;
+        result["ok"] = issues.isEmpty();
+        return result;
     }
     if (name == "preview_openocd") { return service->preview(arguments["operation"].toString(service->configuration()["action"].toString("flash"))); }
     if (name == "preview_openocd_scripts") { return service->previewScripts(arguments["operation"].toString()); }
@@ -225,12 +267,13 @@ QJsonArray McpServer::openOcdTools() const
         "Read-only OpenOCD inspection. Requires OpenOCD access (no AI control). Actions: "
         "list_views (list board pages, view_id, revision, probe serial, status); "
         "list_configs (discover board/interface/target .cfg files without launching OpenOCD); "
-        "state (read config, revision, active job, server_ready, exit_code and incremental logs via after/limit); "
+        "state (read config, revision, active job, server_ready, exit_code, diagnosis, reset_retried and incremental logs via after/limit); "
+        "preflight (requires operation; checks local plan and shared probe conflicts, returns ok, issues and inclusive BIN ranges; no hardware or port checks); "
         "preview (validate & preview generated Tcl for any of 13 operations: version, connect, flash, verify, erase, read, probe, reset, halt, resume, server, custom, rtt); "
         "export_config (return versioned JSON config matching GUI Export); "
         "preview_scripts (preview the 7-file cross-platform script bundle: flash.cfg, job.cfg, actions.tcl, .ps1, .cmd, .sh, .py without writing disk).",
         {
-            {"action", choice({"list_views", "list_configs", "state", "preview", "export_config", "preview_scripts"})},
+            {"action", choice({"list_views", "list_configs", "state", "preflight", "preview", "export_config", "preview_scripts"})},
             {"view_id", viewId},
             {"executable", string},
             {"scripts_dir", string},

@@ -2177,6 +2177,7 @@ private slots:
         QJsonArray available;
         sw::Window window(&engine, &mcp, directory.filePath("settings.json"));
         window.show();
+        window.parameterToggle->click();
         QTest::qWait(200);
         QVERIFY(window.bits->isVisible());
         QVERIFY(window.flow->isVisible());
@@ -2217,8 +2218,8 @@ private slots:
                 QCOMPARE(terminalMetrics.horizontalAdvance(QChar(character)), cell);
             }
         }
-        QVERIFY(pane->newline->itemText(3).contains("\\r\\n"));
-        QVERIFY(pane->newline->itemText(3).contains("CRLF"));
+        QVERIFY(pane->newline->itemData(3, Qt::ToolTipRole).toString().contains("\\r\\n"));
+        QCOMPARE(pane->newline->itemText(3), QString("CRLF"));
 
         available = {QJsonObject {{"port", "COM44"}, {"description", "Test device"}}};
         window.portProvider = [&available] { return available; };
@@ -2267,6 +2268,7 @@ private slots:
         window.portTimer.setInterval(30);
         window.refreshPorts();
         window.show();
+        window.parameterToggle->click();
         window.port->setCurrentText("COM8");
         window.port->lineEdit()->setSelection(1, 2);
         QSignalSpy reset(window.port->model(), &QAbstractItemModel::modelReset);
@@ -2524,6 +2526,11 @@ private slots:
         QVERIFY(toolbar);
         const int lastToolEdge = pane->exportButton->mapTo(toolbar, QPoint()).x() + pane->exportButton->width();
         QVERIFY(lastToolEdge <= toolbar->width());
+        if (!pane->filter->isHidden())
+        {
+            QVERIFY(toolbar->rect().contains(pane->filter->geometry()));
+            QVERIFY(pane->filter->geometry().top() > pane->transferButton->geometry().bottom());
+        }
         const auto captureDirectory = qEnvironmentVariable("SW_UI_CAPTURE_DIR");
         if (!captureDirectory.isEmpty())
         {
@@ -2600,14 +2607,15 @@ private slots:
         QVERIFY(wavePage->instrument);
         QCOMPARE(window.tabs->count(), 2);
         QCOMPARE(window.stack->currentWidget(), wavePage);
-        QVERIFY(window.sidebar->isVisible());
-        QVERIFY(window.parameterToggle->isEnabled());
+        QVERIFY(!window.sidebar->isVisible());
+        QVERIFY(!window.parameterToggle->isEnabled());
         QCOMPARE(window.parameterPane, receive);
         QVERIFY(wavePage->instrument->source->isVisible());
         QVERIFY(engine.channels.isEmpty());
         QVERIFY(!wavePage->channel);
 
         window.tabs->setCurrentIndex(pageIndex(&window, receive));
+        window.parameterToggle->click();
         QVERIFY(window.sidebar->isVisible());
         window.port->setCurrentText("loop://");
         window.connectionAction();
@@ -2809,8 +2817,9 @@ private slots:
         window.tabs->setCurrentIndex(pageIndex(&window, first));
         window.tabs->setCurrentIndex(pageIndex(&window, page));
         QVERIFY(!window.findChild<QScrollArea *>("parameterScroll")->isVisible());
-        window.parameterToggle->setChecked(true);
-        QVERIFY(window.findChild<QScrollArea *>("parameterScroll")->isVisible());
+        QVERIFY(window.parameterToggle->isHidden());
+        window.parameterToggle->click();
+        QVERIFY(!window.findChild<QScrollArea *>("parameterScroll")->isVisible());
         auto detached = window.detachConnection(pageIndex(&window, page), QPoint(180, 180));
         QCOMPARE(detached->parameterPane, second);
         QCOMPARE(detached->protocol->currentIndex(), 3);
@@ -2895,14 +2904,16 @@ private slots:
             auto scroll = window.findChild<QScrollArea *>("parameterScroll");
             auto grip = window.parameterGrip;
             QVERIFY(scroll && grip);
+            window.parameterToggle->click();
+            QTRY_COMPARE(window.parameterMotion.state(), QAbstractAnimation::Stopped);
             QVERIFY(grip->isVisible());
             QCOMPARE(scroll->width(), 246);
             const int workspaceWidth = window.stack->width();
             const auto center = grip->rect().center();
             const auto global = grip->mapToGlobal(center);
             QTest::mousePress(grip, Qt::LeftButton, {}, center);
-            QMouseEvent move(QEvent::MouseMove, QPointF(center + QPoint(120, 0)),
-                QPointF(global + QPoint(120, 0)), Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+            QMouseEvent move(QEvent::MouseMove, QPointF(center - QPoint(120, 0)),
+                QPointF(global - QPoint(120, 0)), Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
             QCoreApplication::sendEvent(grip, &move);
             QTest::mouseRelease(grip, Qt::LeftButton, {}, grip->rect().center());
             QTRY_COMPARE(scroll->width(), 366);
@@ -2911,7 +2922,7 @@ private slots:
             QVERIFY(window.sidebar->width() <= scroll->viewport()->width());
             QVERIFY(window.port->width() > 214);
             window.parameterToggle->setChecked(false);
-            QVERIFY(!grip->isVisible());
+            QTRY_VERIFY(!grip->isVisible());
             window.parameterToggle->setChecked(true);
             QVERIFY(grip->isVisible());
             QCOMPARE(scroll->width(), 366);
@@ -2930,14 +2941,14 @@ private slots:
             QVERIFY(grip->mapTo(window.centralWidget(), grip->rect().bottomRight()).x() < window.centralWidget()->width());
             window.resizeParameters(300);
             QCOMPARE(scroll->width(), 300);
-            QCOMPARE(grip->mapTo(window.centralWidget(), QPoint()).x(), 54 + 300);
+            QCOMPARE(grip->mapTo(window.centralWidget(), QPoint()).x(), window.centralWidget()->width() - 310);
             QTest::mouseDClick(grip, Qt::LeftButton);
             QCOMPARE(window.parameterWidth, 246);
             QCOMPARE(scroll->width(), 246);
             window.resize(1400, 900);
             QTest::qWait(50);
             QVERIFY(grip->isVisible());
-            QTest::keyClick(grip, Qt::Key_Right, Qt::ShiftModifier);
+            QTest::keyClick(grip, Qt::Key_Left, Qt::ShiftModifier);
             QCOMPARE(window.parameterWidth, 286);
             QCOMPARE(scroll->width(), 286);
             window.resizeParameters(420);
@@ -2968,6 +2979,7 @@ private slots:
         window.show();
         QTest::qWait(100);
         auto scroll = window.findChild<QScrollArea *>("parameterScroll");
+        window.parameterToggle->click();
         auto side = window.sidebar;
         QVERIFY(scroll && side);
         for (int width : {220, 400, 692, 700, 900, 1034})
@@ -2986,7 +2998,7 @@ private slots:
                 qPrintable(QString("width=%1 gap=%2").arg(width).arg(side->width() - maxRight)));
             QVERIFY(window.parameterGrip->width() >= 10);
             QTRY_VERIFY_WITH_TIMEOUT(window.parameterGrip->mapTo(window.centralWidget(), QPoint()).x()
-                >= scroll->mapTo(window.centralWidget(), QPoint()).x() + scroll->width() - 4, 1000);
+                + window.parameterGrip->width() == scroll->mapTo(window.centralWidget(), QPoint()).x(), 1000);
         }
         const auto captureDirectory = qEnvironmentVariable("SW_UI_CAPTURE_DIR");
         if (!captureDirectory.isEmpty())
@@ -3007,7 +3019,8 @@ private slots:
         window.resize(1416, 968);
         window.show();
         QTest::qWait(100);
-        window.resizeParameters(700);
+        window.parameterToggle->click();
+        window.resizeParameters(500);
         QTest::qWait(100);
         auto pane = window.active;
         QVERIFY(pane && !pane->isInstrument());
@@ -3185,7 +3198,13 @@ private slots:
     {
         sw::Engine engine;
         sw::McpServer mcp(&engine);
-        QCOMPARE(mcp.tools().size(), 35);
+        QStringList advertised;
+        for (const auto &tool : mcp.tools()) { advertised.append(tool.toObject()["name"].toString()); }
+        QCOMPARE(advertised.size(), 11);
+        QVERIFY(advertised.contains("manage_connection"));
+        QVERIFY(advertised.contains("openocd_inspect"));
+        QVERIFY(advertised.contains("openocd_control"));
+        QVERIFY(advertised.contains("openocd_rtt"));
         QVERIFY_EXCEPTION_THROWN(mcp.call("open_connection", {{"config", QJsonObject {{"kind", "serial"}, {"port", "loop://"}}}}), std::runtime_error);
         engine.allowControl = true;
         mcp.call("open_connection", {{"config", QJsonObject {{"kind", "serial"}, {"port", "loop://"}}}});

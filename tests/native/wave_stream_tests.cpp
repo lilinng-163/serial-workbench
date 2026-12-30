@@ -56,8 +56,10 @@ private slots:
         for (const auto &entry : mcp.tools())
         {
             const auto tool = entry.toObject();
-            if (tool["name"] != "read_waveform") { continue; }
-            QCOMPARE(tool["inputSchema"].toObject()["properties"].toObject()["stream"].toObject()["type"].toString(), QString("string"));
+            if (tool["name"] != "read_channel") { continue; }
+            const auto properties = tool["inputSchema"].toObject()["properties"].toObject();
+            QVERIFY(properties["kind"].toObject()["enum"].toArray().contains("waveform"));
+            QCOMPARE(properties["stream"].toObject()["type"].toString(), QString("string"));
             schemaFound = true;
         }
         QVERIFY(schemaFound);

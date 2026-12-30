@@ -53,6 +53,7 @@ QString Window::workspaceStyle() const
     QString style = theme.stylesheet();
     if (windowBackgroundImage.isNull()) { return style; }
     style += R"(
+        QWidget#root QScrollArea#parameterScroll[docked="true"],
         QWidget#root QFrame#sidebar, QWidget#root QWidget#workspace,
         QWidget#root QWidget#page, QWidget#root QWidget#tabHeader,
         QWidget#root QWidget#monitorToolbar, QWidget#root QWidget#sender,
@@ -119,7 +120,7 @@ QWidget *Window::backgroundSettingsPanel()
     {
         const QString prefix = receive ? "receiveBackground" : "windowBackground";
         const auto &spec = receive ? rootWindow()->receiveBackground : rootWindow()->windowBackground;
-        auto heading = new QLabel(receive ? "收发显示区背景" : "主界面背景（含左侧参数栏）");
+        auto heading = new QLabel(receive ? "收发显示区背景" : "主界面背景（含右侧参数栏）");
         heading->setObjectName("section");
         body->addWidget(heading);
         auto row = new QHBoxLayout();

@@ -15,7 +15,7 @@
   <p><a href="https://github.com/lilinng-163/serial-workbench/releases/latest">下载</a> · <a href="#快速开始">快速开始</a> · <a href="#ai--mcp">AI / MCP</a> · <a href="#使用文档">使用文档</a> · <a href="https://github.com/lilinng-163/serial-workbench/issues">问题反馈</a></p>
 </div>
 
-![波形工作台与四路实时读数](docs/images/workspace-light.png)
+![收发工作台与分组导航](docs/images/home-light.png)
 
 ## 为什么使用 Serial Workbench？
 
@@ -44,7 +44,7 @@
 <table>
   <tr>
     <td width="50%"><img src="docs/images/ssh-terminal.png" alt="带滚动历史的 SSH 专用终端"><br><strong>SSH 终端</strong> · 示例输出与历史回看</td>
-    <td width="50%"><img src="docs/images/workspace-dark.png" alt="深色主题收发工作台"><br><strong>深色工作台</strong> · 连接与收发日志</td>
+    <td width="50%"><img src="docs/images/home-dark.png" alt="深色收发工作台"><br><strong>深色模式</strong> · 分组工具和连接参数</td>
   </tr>
   <tr>
     <td><img src="docs/images/json.png" alt="JSON 数据查看"><br><strong>JSON 查看</strong> · 结构化演示数据</td>
@@ -62,7 +62,7 @@
 
 **[下载最新版本 →](https://github.com/lilinng-163/serial-workbench/releases/latest)**
 
-v0.15.50 精简 MCP 为 11 个工具（完整兼容旧工具名），新增 OpenOCD 全 13 种操作的 AI 接管与 7 文件跨平台脚本导出、下拉框未展开直搜，并修复首次打开不弹更新提示的问题。[查看更新说明](docs/releases/0.15.50.md)。
+v0.15.51 按设备组织串口工具和 OpenOCD 板卡，侧栏与标签双向联动，新增 OpenOCD 只读预检和任务诊断。[查看更新说明](docs/releases/0.15.51.md)。
 
 | 文件 | 适合的使用方式 |
 | --- | --- |
@@ -79,7 +79,7 @@ Windows 安装器在开始菜单直接显示透明 Logo 的启动入口，升级
 
 ## 快速开始
 
-在左侧连接区点击 **快速上手**，或按 **F1** 打开软件内教程。没有设备时可以直接打开演示波形。
+在连接参数栏中点击 **快速上手**，或按 **F1** 打开软件内教程。没有设备时可以直接打开演示波形。
 
 1. 安装或解压后启动 **Serial Workbench**。程序不会自动连接硬件。
 2. 选择 **串口 / TCP 客户端 / TCP 服务端 / UDP / SSH**，填写连接参数后建立连接。
@@ -99,6 +99,10 @@ Windows 安装器在开始菜单直接显示透明 Logo 的启动入口，升级
 MCP 客户端现提供精简后的 **11 个按功能聚合的工具**（同时在服务端完全兼容旧版细分工具名）：`search_logs` 原生调用 GUI 搜索，`frame_script` 读取、试解析并应用串口脚本，`model_3d` 全生命周期操作 3D 视图，`openocd_inspect` / `openocd_control` / `openocd_rtt` 完整接管 OpenOCD 硬件操作与跨平台脚本导出。写入需要 AI 控制权限和最新 revision，不覆盖 GUI 未保存内容。安装器默认勾选检测到的 Agent skill，也可在设置 → AI / MCP → Agent 接入 → 配置 skill 中随时安装或更新；启动及切换端口时只读检查各 Agent 的 MCP 地址。详见 [Agent 接入说明](docs/agent-integration.md)。
 
 通过 MCP 修改脚本时，也要把匹配当前协议的 HEX `sample_chunks` 传给 `set_frame_script`，同步更新 GUI 试解析输入；先离线验证，未保存的样本受覆盖保护。脚本编辑器统一使用 skill/指南流程，移除了单独的 AI 提示词窗口。
+
+### 工作区导航
+
+启动后直接进入工作区。选择左侧 **新建连接**，在右栏中选择协议并填写参数。SSH 输入主机别名或地址后按回车即可发起连接，认证和主机指纹确认仍按需显示。左栏按设备实例分组。展开 **串口** 下的连接，可以切换收发页或打开该连接的控制、波形、JSON、XML 和 3D 工具。切换工具的数据源后，左栏随之更新。展开 **OpenOCD** 下的板卡，可直达该板的 **烧录与调试** 或 **RTT 日志**，两者共用一个板卡标签。切换顶部标签时，左栏同步选中对应设备的功能。右键已打开的项目可以重命名或关闭对应标签。需要第二个同类页面时请用标签栏的 **＋**。左上角按钮只控制导航。收发页右上角的 **连接参数**（窄窗显示插头图标）打开右栏，窄窗下覆盖在收发区上方，可点击遮罩关闭。宽窗导航和参数栏的开合动画支持中途反向。切换页面会关闭右栏，返回时不会自动打开。OpenOCD 等工具在各自页面配置。收发区域变窄时，筛选框会移到工具按钮下方。
 
 ### 自定义主题色
 
@@ -239,9 +243,11 @@ V1 `opencode.json` / `opencode.jsonc` 可合并以下条目：
 | 列出或搜索界面显示内容 | `search_logs`（`action=list_views\|search`），与 GUI 共用大小写、全词、正则和逻辑开关 |
 | 读取、离线验证或部署串口 C 风格脚本 | `frame_script`（`action=get\|validate\|set`），`set` 需要 AI 控制权限与最新 revision |
 | 3D 模型全生命周期与 PNG 截图 | `model_3d`（`action=list\|open\|state\|configure\|capture\|export\|import`） |
-| 只读检查 OpenOCD 与预览跨平台脚本 | `openocd_inspect`（`action=list_views\|list_configs\|state\|preview\|export_config\|preview_scripts`） |
+| 只读检查 OpenOCD 与预览跨平台脚本 | `openocd_inspect`（`action=list_views\|list_configs\|state\|preflight\|preview\|export_config\|preview_scripts`） |
 | 完整接管 OpenOCD 与导出 7 文件脚本包 | `openocd_control`（`action=create\|close\|configure\|import_config\|start\|cancel\|export_scripts`），支持全部 13 种操作（含持久 GDB/Telnet/Tcl `server`、`erase`、`read`、`verify`、`probe`、`custom`、`rtt`），需开启 OpenOCD 访问与 AI 控制权限 |
 | 读取或搜索 OpenOCD RTT 日志 | `openocd_rtt`（`action=read\|search`），独立游标与 GUI 同步搜索 |
+
+启动前可用 `openocd_inspect(action="preflight", view_id=..., operation="flash")` 检查本地计划、页面占用及当前实例内的探针冲突。执行预览和 API 都显示 BIN 地址范围（含末地址），分段重叠会被拦截。预检不访问硬件，也不测试端口可用性。失败后可查看 `state.diagnosis` 和日志中的排查建议。
 
 服务端继续兼容所有旧版细分工具名。
 

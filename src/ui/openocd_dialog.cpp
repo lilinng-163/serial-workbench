@@ -21,7 +21,8 @@ QFormLayout *form(QWidget *parent)
 {
     auto layout = new QFormLayout(parent);
     layout->setContentsMargins(12, 18, 12, 12);
-    layout->setVerticalSpacing(9);
+    layout->setVerticalSpacing(8);
+    layout->setHorizontalSpacing(16);
     layout->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
     return layout;
 }
@@ -134,37 +135,19 @@ OpenOcdDialog::OpenOcdDialog(OpenOcdService *owner, QWidget *parent, bool embedd
         setMinimumSize(780, 620);
     }
     auto layout = new QVBoxLayout(this);
-    layout->setContentsMargins(12, 8, 12, 8);
-    layout->setSpacing(10);
+    layout->setContentsMargins(18, 14, 18, 12);
+    layout->setSpacing(8);
     auto heading = new QLabel("OpenOCD");
-    heading->setObjectName("themeTitle");
-    auto headingFont = font();
-    headingFont.setPointSize(16);
-    headingFont.setWeight(QFont::DemiBold);
-    heading->setFont(headingFont);
-    auto header = new QHBoxLayout();
-    header->addWidget(heading);
-    header->addStretch();
-    auto subtitle = new QLabel("下拉框可搜索 · 日志可拖动调整");
-    subtitle->setToolTip("选择开发板，或组合调试器与芯片配置。设置与 AI / MCP 共用，启动时不会自动连接设备。");
-    subtitle->setWordWrap(false);
-    subtitle->setObjectName("muted");
-    header->addWidget(subtitle);
-    if (!embedded) { layout->addLayout(header); }
-    else
-    {
-        delete header;
-        delete heading;
-        delete subtitle;
-    }
+    heading->setObjectName("openocdHeading");
     workspaceTabs = tabs("openocdWorkspaceTabs");
+    workspaceTabs->setCornerWidget(heading, Qt::TopLeftCorner);
     workspaceTabs->tabBar()->setObjectName("openocdWorkspaceBar");
     layout->addWidget(workspaceTabs, 1);
     flashPage = new QWidget();
     auto flashLayout = new QVBoxLayout(flashPage);
-    flashLayout->setContentsMargins(8, 8, 8, 6);
-    flashLayout->setSpacing(8);
-    workspaceTabs->addTab(flashPage, "固件烧录");
+    flashLayout->setContentsMargins(0, 12, 0, 0);
+    flashLayout->setSpacing(12);
+    workspaceTabs->addTab(flashPage, "烧录与调试");
 
     content = new QStackedWidget();
     flashLayout->addWidget(content, 1);
@@ -192,7 +175,11 @@ OpenOcdDialog::OpenOcdDialog(OpenOcdService *owner, QWidget *parent, bool embedd
     scripts->setPlaceholderText("留空时从 OpenOCD 安装目录自动寻找");
     toolForm->addRow("OpenOCD", fileField(executable, this, false, "选择 OpenOCD 可执行文件"));
     toolForm->addRow("Scripts 目录", fileField(scripts, this, true, "选择 OpenOCD scripts 目录"));
-    auto fileActions = new QHBoxLayout();
+    auto fileBar = new QWidget();
+    fileBar->setObjectName("openocdFileBar");
+    auto fileActions = new QHBoxLayout(fileBar);
+    fileActions->setContentsMargins(0, 0, 0, 4);
+    fileActions->setSpacing(8);
     auto importConfig = new QPushButton("导入配置…");
     importConfig->setObjectName("openocdImport");
     importConfig->setProperty("variant", "outline");
@@ -200,13 +187,17 @@ OpenOcdDialog::OpenOcdDialog(OpenOcdService *owner, QWidget *parent, bool embedd
     exportConfig->setObjectName("openocdExport");
     exportConfig->setProperty("variant", "outline");
     auto rescan = new QPushButton("重新扫描");
+    rescan->setObjectName("openocdRescan");
     rescan->setProperty("variant", "outline");
+    importConfig->setProperty("compactText", "导入");
+    exportConfig->setProperty("compactText", "导出");
+    rescan->setProperty("compactText", "扫描");
+    for (auto button : {importConfig, exportConfig, rescan}) { button->setToolTip(button->text()); }
     for (auto button : {importConfig, exportConfig, rescan}) { button->setAutoDefault(false); }
     fileActions->addWidget(importConfig);
     fileActions->addWidget(exportConfig);
-    fileActions->addStretch();
     fileActions->addWidget(rescan);
-    body->addLayout(fileActions);
+    workspaceTabs->setCornerWidget(fileBar, Qt::TopRightCorner);
     catalogHint = new QLabel();
     catalogHint->setWordWrap(true);
     catalogHint->setObjectName("muted");
@@ -214,7 +205,7 @@ OpenOcdDialog::OpenOcdDialog(OpenOcdService *owner, QWidget *parent, bool embedd
 
     columns = new QBoxLayout(QBoxLayout::LeftToRight);
     columns->setSpacing(14);
-    auto device = new QGroupBox("目标与连接");
+    auto device = new QGroupBox("目标设备");
     deviceForm = form(device);
     mode = choice("openocdMode", {{"调试器 + 芯片", "target"}, {"开发板配置", "board"}});
     board = configCombo("openocdBoard", "开发板");
@@ -273,7 +264,7 @@ OpenOcdDialog::OpenOcdDialog(OpenOcdService *owner, QWidget *parent, bool embedd
     advanced->setAutoDefault(false);
     deviceForm->addRow(advanced);
 
-    auto firmware = new QGroupBox("操作与固件");
+    auto firmware = new QGroupBox("固件与操作");
     auto firmwareLayout = new QVBoxLayout(firmware);
     firmwareLayout->setContentsMargins(12, 18, 12, 12);
     firmwareLayout->setSpacing(8);
@@ -449,6 +440,7 @@ OpenOcdDialog::OpenOcdDialog(OpenOcdService *owner, QWidget *parent, bool embedd
     resultTabs = tabs("openocdResultTabs");
     logs = outputText("openocdLogs");
     logs->setMinimumHeight(100);
+    logs->setPlaceholderText("运行检查或任务后，OpenOCD 输出会显示在这里。");
     logs->setMaximumBlockCount(1500);
     plan = outputText("openocdPlan");
     resultTabs->addTab(logs, "运行日志");
@@ -483,12 +475,13 @@ OpenOcdDialog::OpenOcdDialog(OpenOcdService *owner, QWidget *parent, bool embedd
     split->addWidget(output);
     split->setStretchFactor(0, 3);
     split->setStretchFactor(1, 2);
-    split->setSizes({560, 440});
+    split->setSizes({520, 480});
     split->handle(1)->setToolTip("左右拖动，调整配置区和日志区的宽度");
 
     status = new QLabel("尚未启动");
     status->setObjectName("openocdStatus");
     status->setWordWrap(true);
+    status->setTextFormat(Qt::PlainText);
     layout->addWidget(status);
     progress = new QProgressBar();
     progress->setRange(0, 0);
@@ -528,6 +521,7 @@ OpenOcdDialog::OpenOcdDialog(OpenOcdService *owner, QWidget *parent, bool embedd
     connect(workspaceTabs, &QTabWidget::currentChanged, this, [this]
     {
         if (layoutReady) { refreshPlan(); }
+        emit workspaceChanged();
     });
     connect(rttAction, &QPushButton::clicked, this, [this]
     {
@@ -656,6 +650,16 @@ OpenOcdDialog::OpenOcdDialog(OpenOcdService *owner, QWidget *parent, bool embedd
     load();
     layoutReady = true;
     arrangeContent();
+}
+
+OpenOcdDialog::Workspace OpenOcdDialog::workspace() const
+{
+    return workspaceTabs->currentWidget() == rttPage ? Workspace::Rtt : Workspace::Flash;
+}
+
+void OpenOcdDialog::selectWorkspace(Workspace target)
+{
+    workspaceTabs->setCurrentWidget(target == Workspace::Rtt ? rttPage : flashPage);
 }
 
 QWidget *OpenOcdDialog::createRttPage()
@@ -795,6 +799,17 @@ void OpenOcdDialog::arrangeContent()
 {
     if (!layoutReady || arranging) { return; }
     const QScopedValueRollback<bool> guard(arranging, true);
+    // Keep file operations available on smaller windows without squeezing the mode tabs.
+    workspaceTabs->cornerWidget(Qt::TopLeftCorner)->setVisible(width() >= 740);
+    auto fileBar = workspaceTabs->cornerWidget(Qt::TopRightCorner);
+    if (fileBar)
+    {
+        const bool small = width() < 740;
+        for (auto button : fileBar->findChildren<QPushButton *>())
+        {
+            button->setText(small ? button->property("compactText").toString() : button->toolTip());
+        }
+    }
     const bool nextCompact = width() < 1000 || height() < 640;
     if (nextCompact != compact)
     {
@@ -822,11 +837,14 @@ void OpenOcdDialog::arrangeContent()
             // splitter preserves that state, so show both after the transfer.
             configurationTabs->show();
             output->show();
-            split->setSizes(configurationSizes.isEmpty() ? QList<int> {560, 440} : configurationSizes);
+            split->setSizes(configurationSizes.isEmpty() ? QList<int> {520, 480} : configurationSizes);
         }
         compact = nextCompact;
     }
-    const auto direction = configurationTabs->width() < 680 ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight;
+    // Give firmware paths the full column when both groups fit vertically.
+    const bool stackGroups = configurationTabs->width() < 680
+        || (configurationTabs->width() < 860 && configurationTabs->height() >= 620);
+    const auto direction = stackGroups ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight;
     columns->setDirection(direction);
     advancedColumns->setDirection(direction);
 
@@ -951,7 +969,7 @@ void OpenOcdDialog::refreshCatalog()
 
 void OpenOcdDialog::resizeFirmwareTable()
 {
-    const int visibleFiles = qBound(3, images->rowCount(), 6);
+    const int visibleFiles = qBound(1, images->rowCount(), 6);
     const auto header = images->horizontalHeader();
     const int fileHeight = qMax(header->height(), header->sizeHint().height())
         + visibleFiles * images->verticalHeader()->defaultSectionSize() + 4;
@@ -1032,7 +1050,15 @@ void OpenOcdDialog::refreshPlan()
     {
         const auto preview = service->preview(showingRtt ? "rtt" : selectedAction);
         const auto program = preview["executable"].toString();
-        const auto script = preview["script"].toString();
+        QString script;
+        const auto ranges = preview["binary_ranges"].toArray();
+        for (qsizetype index = 0; index < ranges.size(); ++index)
+        {
+            const auto range = ranges[index].toObject();
+            script += QString("# BIN %1   %2 – %3（含末地址，%4 字节）\n")
+                .arg(index + 1).arg(range["start"].toString(), range["end"].toString()).arg(range["bytes"].toInteger());
+        }
+        script += preview["script"].toString();
         previewText->setPlainText(program.isEmpty() ? script : program + "\n\n" + script);
     }
     catch (const std::exception &exception)

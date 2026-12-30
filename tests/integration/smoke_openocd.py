@@ -26,12 +26,18 @@ async def check(url, bridge, config, rtt_fixture=None):
                 "read_usage_guide", "get_status", "manage_connection", "send_data",
                 "read_channel", "search_logs", "frame_script", "model_3d",
                 "openocd_inspect", "openocd_control", "openocd_rtt"))
+            guide = unpack(await client.call_tool("read_usage_guide", {"topic": "openocd"}))
+            assert "preflight" in guide["guide"]
             state = unpack(await client.call_tool("openocd_inspect", {"action": "state"}))
             view_id = state["view_id"]
             state = unpack(await client.call_tool("openocd_control", {
                 "action": "configure", "view_id": view_id, "revision": state["revision"], "patch": config, "title": "Board A"}))
             catalog = unpack(await client.call_tool("openocd_inspect", {"action": "list_configs", "view_id": view_id}))
             assert not catalog["error"] and "board/fixture.cfg" in catalog["boards"]
+            check_result = unpack(await client.call_tool("openocd_inspect", {
+                "action": "preflight", "view_id": view_id, "operation": "flash"}))
+            assert check_result["ok"] and not check_result["hardware_checked"]
+            assert check_result["binary_ranges"][0]["start"] == "0x8000000"
             preview = unpack(await client.call_tool("openocd_inspect", {"action": "preview", "view_id": view_id, "operation": "flash"}))
             assert preview["writes_flash"] and preview["revision"] == state["revision"]
             script_preview = unpack(await client.call_tool("openocd_inspect", {

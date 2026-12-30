@@ -100,9 +100,9 @@ RTT 的 MCP 流程：
 2. `openocd_inspect(action="state", view_id=...)` 获取该页共用 `configuration`、当前 `revision`、`server_ready`、运行状态与增量日志。所有控制操作（除 `create`）**必须显式提供 `view_id`**；只读操作仅在恰好一页时允许省略。不要用活动标签推测目标板。
 3. `openocd_inspect(action="list_configs", view_id?, executable?, scripts_dir?)` 枚举该发行包的 `boards`、`interfaces` 和 `targets`；只读，不启动进程。
 4. `openocd_control(action="configure", view_id=..., revision=..., patch={...}, title?)` 修改该页 GUI 同一份配置。`images` 整体替换，格式为 `[{"path":"固件完整路径","address":"0x实际地址"}]`。运行期间不能修改，过期 revision 会被拒绝。
-5. `openocd_inspect(action="preview", view_id=..., operation="flash")` 检查本机文件并返回 Tcl 和步骤，不启动程序；支持全部 13 种操作。`openocd_inspect(action="preview_scripts", view_id=..., operation?)` 只读预览 7 个跨平台脚本文件内容。
+5. 先调用 `openocd_inspect(action="preflight", view_id=..., operation="flash")`，明确指定操作。若 `ok=false`，按 `issues` 检查配置（`invalid_plan`）、页面忙碌（`busy`）和同实例的探针冲突（`probe_conflict`）。`binary_ranges` 按 BIN 输入顺序列出 `start`、`end`（十六进制，含末地址）和 `bytes`。预览和启动会拒绝重叠与越界，导出脚本运行时会重新检查 ESP 分段重叠。预检不连接硬件、不绑定端口，也不能验证芯片容量或分区边界。再用 `openocd_inspect(action="preview", view_id=..., operation="flash")` 检查本机文件并返回 Tcl 和步骤，不启动程序；支持全部 13 种操作。`openocd_inspect(action="preview_scripts", view_id=..., operation?)` 只读预览 7 个跨平台脚本文件内容。
 6. 仅在用户授权对应操作后，`openocd_control(action="start", view_id=..., operation=..., revision=...)` 启动异步任务。使用刚预览的 revision；多个硬件任务需先为各页配置不同的探针序列号，不自动关闭或重开串口。
-7. `openocd_inspect(action="state", view_id=..., after=游标, limit=100)` 跟踪结果，按页面和读者分别保存 `next_cursor`，检查 `job_id`、`gap` 和 `has_more`。
+7. `openocd_inspect(action="state", view_id=..., after=游标, limit=100)` 跟踪结果，失败时结合 `diagnosis.code`、`diagnosis.hint`、`reset_retried` 与原始日志排查。诊断依据最后一次尝试的保留日志，不能证明故障原因或授权重试。按页面和读者分别保存 `next_cursor`，检查 `job_id`、`gap` 和 `has_more`。
 8. `openocd_control(action="cancel", view_id=..., job_id=...)` 取消指定页面的当前任务（包括 `server` 调试服务与 `rtt`）。
 9. `openocd_control(action="export_scripts", view_id=..., output_dir="绝对路径", operation?)` 将 7 文件跨平台脚本包写入 `<output_dir>/<action_or_debug>/`。
 10. `openocd_inspect(action="export_config", view_id=...)` 只读返回与 GUI 导出文件一致的 JSON 对象；`openocd_control(action="import_config", view_id=..., revision=..., document=...)` 导入配置。

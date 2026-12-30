@@ -26,8 +26,8 @@ void ParameterGrip::paintEvent(QPaintEvent *)
     painter.setPen(QPen(color, 1));
     // Draw the divider against the parameter panel, then a small grip dot
     // column inside the workspace side so the two never look like one control.
-    painter.drawLine(1, 0, 1, height());
-    const int center = 6;
+    painter.drawLine(8, 0, 8, height());
+    const int center = 3;
     for (int offset : {-6, 0, 6})
     {
         painter.fillRect(center - 1, height() / 2 + offset, 2, 2, color);
@@ -59,7 +59,7 @@ void ParameterGrip::mousePressEvent(QMouseEvent *event)
 void ParameterGrip::mouseMoveEvent(QMouseEvent *event)
 {
     if (!dragging) { QWidget::mouseMoveEvent(event); return; }
-    window->resizeParameters(startWidth + qRound(event->globalPosition().x() - startX));
+    window->resizeParameters(startWidth - qRound(event->globalPosition().x() - startX));
     event->accept();
 }
 
@@ -86,8 +86,8 @@ void ParameterGrip::keyPressEvent(QKeyEvent *event)
 {
     const int step = event->modifiers().testFlag(Qt::ShiftModifier) ? 40 : 10;
     if (event->key() == Qt::Key_Home) { window->resizeParameters(246); }
-    else if (event->key() == Qt::Key_Left) { window->resizeParameters(window->parameterWidth - step); }
-    else if (event->key() == Qt::Key_Right) { window->resizeParameters(window->parameterWidth + step); }
+    else if (event->key() == Qt::Key_Right) { window->resizeParameters(window->parameterWidth - step); }
+    else if (event->key() == Qt::Key_Left) { window->resizeParameters(window->parameterWidth + step); }
     else { QWidget::keyPressEvent(event); return; }
     window->saveSettings();
     event->accept();

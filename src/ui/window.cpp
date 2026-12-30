@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include "window.h"
+#include "navigation.h"
 #include "window_chrome.h"
 #include "instrument_config.h"
 #include "serial_control_panel.h"
@@ -37,6 +38,7 @@ static QString instrumentIconName(const QString &kind)
     if (kind == "control") { return "control"; }
     if (kind == "model3d") { return "cube"; }
     if (kind == "openocd") { return "chip"; }
+    if (kind == "rtt") { return "terminal"; }
     if (kind == "json" || kind == "xml")
     {
         return kind;
@@ -643,6 +645,49 @@ public:
     }
 };
 
+class MonitorToolbar final : public QWidget
+{
+public:
+    QVBoxLayout *rows = new QVBoxLayout(this);
+    QHBoxLayout *actions = horizontal();
+    FilterBox *search = new FilterBox(this);
+
+    MonitorToolbar()
+    {
+        setObjectName("monitorToolbar");
+        rows->setContentsMargins(12, 8, 12, 6);
+        rows->setSpacing(6);
+        rows->addLayout(actions);
+        actions->setSpacing(3);
+        setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+    }
+
+protected:
+    void resizeEvent(QResizeEvent *event) override
+    {
+        QWidget::resizeEvent(event);
+        const bool compact = width() < 680;
+        if (compact == (rows->indexOf(search) >= 0)) { return; }
+        if (compact)
+        {
+            searchIndex = actions->indexOf(search);
+            actions->removeWidget(search);
+            search->setMaximumWidth(QWIDGETSIZE_MAX);
+            rows->addWidget(search);
+        }
+        else
+        {
+            rows->removeWidget(search);
+            search->setMaximumWidth(480);
+            actions->insertWidget(searchIndex, search, 1);
+        }
+        updateGeometry();
+    }
+
+private:
+    int searchIndex = 0;
+};
+
 Pane::Pane(Window *owner, const QString &instrumentKind, OpenOcdService *flasherService) : QWidget(owner), window(owner)
 {
     catchupTimer.setSingleShot(true);
@@ -657,6 +702,20 @@ Pane::Pane(Window *owner, const QString &instrumentKind, OpenOcdService *flasher
     {
         instrument = new Instrument(instrumentKind, this, flasherService);
         instrument->helpWindow = window->rootWindow();
+        if (instrument->flasher)
+        {
+            connect(instrument->flasherService, &OpenOcdService::stateChanged, this, [this]
+            {
+                const bool busy = instrument->flasherService->busy();
+                if (property("navBusy").toBool() == busy) { return; }
+                setProperty("navBusy", busy);
+                window->syncNavigationSelection();
+            });
+            connect(instrument->flasher, &OpenOcdDialog::workspaceChanged, this, [this]
+            {
+                if (window->active == this) { window->syncNavigationSelection(); }
+            });
+        }
         if (instrument->model)
         {
             connect(instrument->model, &ModelPanel::changed, this, [this] { window->saveSettings(); });
@@ -692,7 +751,9 @@ Pane::Pane(Window *owner, const QString &instrumentKind, OpenOcdService *flasher
                 window->error(QString::fromUtf8(failure.what()));
                 return;
             }
+            pendingSource.clear();
             refreshSource();
+            window->syncNavigationSelection();
             if (window->active == this) { window->syncParameterPane(true); }
             window->updateStatus();
         });
@@ -706,13 +767,10 @@ Pane::Pane(Window *owner, const QString &instrumentKind, OpenOcdService *flasher
     monitorPage = new QWidget();
     monitorPage->setObjectName("page");
     auto monitor = new QVBoxLayout(monitorPage);
-    monitor->setContentsMargins(0, 0, 0, 0);
+    monitor->setContentsMargins(8, 0, 8, 10);
     monitor->setSpacing(0);
-    auto toolbar = new QWidget();
-    toolbar->setObjectName("monitorToolbar");
-    auto tools = horizontal(toolbar);
-    tools->setContentsMargins(14, 8, 12, 6);
-    tools->setSpacing(3);
+    auto toolbar = new MonitorToolbar();
+    auto tools = toolbar->actions;
     modeButton = new IconButton("terminal", "切换到交互终端");
     modeButton->setObjectName("terminalMode");
     modeButton->setCheckable(true);
@@ -747,7 +805,7 @@ Pane::Pane(Window *owner, const QString &instrumentKind, OpenOcdService *flasher
     tools->addWidget(clipboardButton);
     tools->addSpacing(8);
     tools->addStretch();
-    filter = new FilterBox();
+    filter = toolbar->search;
     filter->setPlaceholderText("筛选内容");
     tools->addWidget(filter, 1);
     pause = new IconButton("pause", "暂停显示，后台继续接收");
@@ -811,7 +869,7 @@ Pane::Pane(Window *owner, const QString &instrumentKind, OpenOcdService *flasher
     sender = new QWidget();
     sender->setObjectName("sender");
     auto sendBody = new QVBoxLayout(sender);
-    sendBody->setContentsMargins(18, 8, 18, 12);
+    sendBody->setContentsMargins(12, 8, 12, 12);
     sendBody->setSpacing(8);
     auto senderHeading = horizontal();
     senderHeading->addWidget(label("发送缓冲", "senderLabel"));
@@ -828,12 +886,11 @@ Pane::Pane(Window *owner, const QString &instrumentKind, OpenOcdService *flasher
     encoding = combo({"utf-8", "gbk", "ascii", "latin-1"});
     encoding->setMinimumWidth(84);
     encoding->setToolTip("收发文本编码");
-    newline = combo({"None · 无换行", "LF · \\n", "CR · \\r", "CRLF · \\r\\n"});
+    newline = combo({"无换行", "LF", "CR", "CRLF"});
     newline->setCurrentIndex(3);
     newline->menuPopup = true;
     newline->setSizeAdjustPolicy(QComboBox::AdjustToContents);
-    newline->setMinimumWidth(170);
-    newline->setMinimumWidth(170);
+    newline->setMinimumWidth(142);
     newline->setToolTip("发送时追加的换行符");
     const QStringList lineNames {"None · 不追加换行", "LF · \\n · Line Feed", "CR · \\r · Carriage Return", "CRLF · \\r\\n · Carriage Return + Line Feed"};
     for (int i = 0; i < lineNames.size(); ++i)
@@ -872,7 +929,7 @@ Pane::Pane(Window *owner, const QString &instrumentKind, OpenOcdService *flasher
     connect(interval, &QSpinBox::valueChanged, &repeatTimer, qOverload<int>(&QTimer::setInterval));
     actions->addWidget(interval);
     sendButton = button("发送", "primary");
-    sendButton->setFixedWidth(94);
+    sendButton->setFixedWidth(84);
     connect(sendButton, &QPushButton::clicked, this, &Pane::sendCurrent);
     actions->addWidget(sendButton);
     auto footer = new SendFooter();
@@ -1030,6 +1087,23 @@ void Pane::setChannel(Channel *value)
     {
         draft = value->config;
         if (instrument) { sourceKey = value->config.key(); }
+        else
+        {
+            // Resolve tools created before the first connection by draft identity.
+            for (auto host : window->rootWindow()->hosts)
+            {
+                if (!host) { continue; }
+                for (auto tool : host->panes)
+                {
+                    if (tool->pendingSource != this) { continue; }
+                    tool->pendingSource.clear();
+                    if (!tool->instrument->controls || value->config.kind == "serial")
+                    {
+                        tool->sourceKey = value->config.key();
+                    }
+                }
+            }
+        }
         if (!instrument && value->config.kind == "ssh")
         {
             setTerminal(true);
@@ -1697,6 +1771,90 @@ public:
     }
 };
 
+// Only animate explicit toggles. Resizing and page changes settle immediately.
+static void movePanel(QVariantAnimation &motion, bool opening)
+{
+    motion.setDirection(opening ? QAbstractAnimation::Forward : QAbstractAnimation::Backward);
+    if (motion.state() == QAbstractAnimation::Stopped && QApplication::isEffectEnabled(Qt::UI_General))
+    {
+        motion.start();
+    }
+}
+
+class ParameterShade final : public QWidget
+{
+public:
+    explicit ParameterShade(Window *owner, QWidget *parent) : QWidget(parent), window(owner)
+    {
+        setObjectName("parameterShade");
+        hide();
+    }
+
+    void reveal(const QRect &area, const QRect &navigation, qreal fraction)
+    {
+        setGeometry(area);
+        QPainterPath cutout;
+        cutout.addRoundedRect(navigation.translated(-area.topLeft()), 10, 10);
+        setMask(QRegion(rect()).subtracted(QRegion(cutout.toFillPolygon().toPolygon())));
+        opacity = fraction;
+        show();
+        raise();
+        update();
+    }
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter painter(this);
+        painter.setOpacity(opacity);
+        painter.fillRect(rect(), QColor(10, 16, 26, window->theme.dark ? 90 : 34));
+        QLinearGradient edge(width() - 18, 0, width(), 0);
+        edge.setColorAt(0, QColor(0, 0, 0, 0));
+        edge.setColorAt(1, QColor(0, 0, 0, 24));
+        painter.fillRect(rect(), edge);
+    }
+
+    void mousePressEvent(QMouseEvent *event) override
+    {
+        event->accept();
+        if (event->button() == Qt::LeftButton) { window->parameterToggle->setChecked(false); }
+    }
+
+private:
+    Window *window;
+    qreal opacity = 0;
+};
+
+// Keep the close action accessible even when the form is taller than the window.
+class ParameterScroll final : public QScrollArea
+{
+public:
+    IconButton *closeButton = new IconButton("close", "关闭连接参数");
+
+    ParameterShade *shade;
+
+    explicit ParameterScroll(ParameterShade *shade) : shade(shade)
+    {
+        setViewportMargins(0, headerHeight, 0, 0);
+        auto titleRow = new QHBoxLayout(header);
+        titleRow->setContentsMargins(16, 6, 12, 2);
+        titleRow->addWidget(label("连接参数", "brandTitle"), 1);
+        closeButton->setObjectName("closeParameters");
+        titleRow->addWidget(closeButton);
+    }
+
+protected:
+    void resizeEvent(QResizeEvent *event) override
+    {
+        QScrollArea::resizeEvent(event);
+        header->setGeometry(0, 0, width(), headerHeight);
+    }
+
+private:
+    static constexpr int headerHeight = 48;
+    QWidget *header = new QWidget(this);
+};
+
 Window::Window(Engine *owner, McpServer *service, const QString &path, Window *main)
     : QMainWindow(main, Qt::Window), primary(main), engine(owner), mcp(service), settingsPath(path)
 {
@@ -1807,48 +1965,80 @@ Window::Window(Engine *owner, McpServer *service, const QString &path, Window *m
     rail->setObjectName("rail");
     rail->setFixedWidth(54);
     auto railBody = new QVBoxLayout(rail);
-    railBody->setContentsMargins(9, 16, 9, 12);
-    auto workbench = new IconButton("lightning", "显示 / 隐藏连接参数");
-    parameterToggle = workbench;
-    workbench->setCheckable(true);
-    workbench->setChecked(true);
-    railBody->addWidget(workbench);
-    railBody->addStretch();
+    railBody->setContentsMargins(9, 4, 9, 10);
+    railBody->setSpacing(3);
+    auto brandRow = new QWidget();
+    brandRow->setFixedHeight(44);
+    auto brand = new QWidget(brandRow);
+    brand->setObjectName("navBrand");
+    brand->setGeometry(40, 0, 172, 44);
+    auto brandLayout = new QHBoxLayout(brand);
+    brandLayout->setContentsMargins(0, 0, 0, 0);
+    brandLayout->setSpacing(5);
+    auto logo = new QLabel();
+    logo->setPixmap(QIcon(":/brand/lightning.svg").pixmap(23, 23));
+    brandLayout->addWidget(logo);
+    brandLayout->addWidget(label("Serial Workbench", "navTitle"), 1);
+    railBody->addWidget(brandRow);
+    auto create = new IconButton("plus", "新建连接");
+    create->setObjectName("navCreate");
+    railBody->addWidget(create);
+    connect(create, &QAbstractButton::clicked, this, [this]
+    {
+        if (!active || active->isInstrument() || active->channel || active->property("draftOpened").toBool())
+        {
+            newConnection();
+        }
+        active->setProperty("draftOpened", true);
+        parameterToggle->setChecked(true);
+        protocol->setFocus();
+    });
+
+    deviceTree = createDeviceTree(this);
+    railBody->addWidget(deviceTree, 1);
+    auto ai = new IconButton("spark", "AI 与 MCP");
+    ai->setObjectName("navAI");
+    railBody->addWidget(ai);
+    connect(ai, &QAbstractButton::clicked, this, [this]
+    {
+        openSettings();
+        if (auto pages = settingsDialog->findChild<QTabWidget *>("settingsPages")) { pages->setCurrentIndex(1); }
+    });
     gear = new IconButton("gear", "设置");
     railBody->addWidget(gear);
     connect(gear, &QAbstractButton::clicked, this, &Window::openSettings);
     layout->addWidget(rail);
+    rail->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Ignored);
 
     sidebar = new QFrame();
     sidebar->setObjectName("sidebar");
     sidebar->setMinimumWidth(200);
     sidebar->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-    connect(workbench, &QAbstractButton::toggled, this, [this](bool visible)
+    parameterToggle = new IconButton("plug", "连接参数");
+    parameterToggle->setObjectName("sessionOptions");
+    parameterToggle->setCheckable(true);
+    for (auto motion : {&navigationMotion, &parameterMotion})
     {
-        parametersVisible = visible;
-        auto scroll = findChild<QScrollArea *>("parameterScroll");
-        if (scroll)
-        {
-            scroll->setVisible(visible && active);
-            parameterGrip->setVisible(visible && active);
-            if (visible) { scroll->raise(); }
-            arrangeParameters();
-        }
+        motion->setDuration(190);
+        motion->setEasingCurve(QEasingCurve::InOutCubic);
+        motion->setStartValue(0.0);
+        motion->setEndValue(1.0);
+        connect(motion, &QVariantAnimation::valueChanged, this, &Window::arrangeParameters);
+        connect(motion, &QVariantAnimation::finished, this, &Window::arrangeParameters);
+    }
+    connect(parameterToggle, &QAbstractButton::toggled, this, [this](bool open)
+    {
+        if (parameterToggle->isVisible()) { movePanel(parameterMotion, open); }
+        arrangeParameters();
     });
-    connect(workbench, &QAbstractButton::toggled, this, [this] { QTimer::singleShot(0, this, &Window::adjustTabs); });
     auto side = new QVBoxLayout(sidebar);
-    side->setContentsMargins(16, 16, 24, 16);
-    side->setSpacing(12);
-    auto brand = new QWidget();
-    brand->setObjectName("pixelBrand");
-    auto brandBody = new QVBoxLayout(brand);
-    brandBody->setContentsMargins(14, 14, 14, 12);
-    brandBody->setSpacing(10);
-    brandBody->addWidget(label("Serial\nWorkbench", "brandTitle"));
-    brandBody->addWidget(label("串口 / 网络 / SSH", "brandSubtitle"));
-    side->addWidget(brand);
-    side->addSpacing(4);
-    side->addWidget(label("连接参数", "section"));
+    side->setContentsMargins(16, 12, 22, 16);
+    side->setSpacing(8);
+    auto sideScroll = new ParameterScroll(new ParameterShade(this, root));
+    connect(sideScroll->closeButton, &QAbstractButton::clicked, this, [this]
+    {
+        parameterToggle->setChecked(false);
+    });
     protocol = new ProtocolCombo();
     side->addWidget(protocol);
     configStack = new AdaptiveStack();
@@ -1951,7 +2141,7 @@ Window::Window(Engine *owner, McpServer *service, const QString &path, Window *m
     sshTarget = combo({}, {}, true);
     sshTarget->setObjectName("sshHost");
     sshTarget->setInsertPolicy(QComboBox::NoInsert);
-    sshTarget->lineEdit()->setPlaceholderText("选择配置或输入地址");
+    sshTarget->lineEdit()->setPlaceholderText("输入地址，回车连接");
     sshTarget->view()->setMinimumWidth(320);
     connect(sshTarget->lineEdit(), &QLineEdit::textChanged, this, [this](const QString &text)
     {
@@ -1964,16 +2154,16 @@ Window::Window(Engine *owner, McpServer *service, const QString &path, Window *m
     sshBody->addWidget(sshTarget);
     sshBody->addWidget(label("用户名（可选）", "muted"));
     sshUser = new QLineEdit();
-    sshUser->setPlaceholderText("User");
+    sshUser->setPlaceholderText("默认用户名");
     sshBody->addWidget(sshUser);
     sshBody->addWidget(label("端口（可选）", "muted"));
     sshPort = new QLineEdit();
-    sshPort->setPlaceholderText("Port / 22");
+    sshPort->setPlaceholderText("默认 22");
     sshPort->setValidator(new QIntValidator(1, 65535, sshPort));
     sshBody->addWidget(sshPort);
     sshBody->addWidget(label("私钥文件（可选）", "muted"));
     sshIdentity = new QLineEdit();
-    sshIdentity->setPlaceholderText("IdentityFile");
+    sshIdentity->setPlaceholderText("私钥路径");
     sshBody->addWidget(sshIdentity);
     for (auto edit : {sshUser, sshPort, sshIdentity})
     {
@@ -2021,6 +2211,19 @@ Window::Window(Engine *owner, McpServer *service, const QString &path, Window *m
     connectButton->setMinimumHeight(40);
     connect(connectButton, &QPushButton::clicked, this, &Window::connectionAction);
     side->addWidget(connectButton);
+    // Editable combos may emit returnPressed twice for a single key event.
+    auto sshSubmit = new QTimer(sshPanel);
+    sshSubmit->setSingleShot(true);
+    connect(sshSubmit, &QTimer::timeout, this, [this]
+    {
+        if (protocol->currentIndex() != 4 || !sshTarget->isVisible()
+            || sshTarget->currentText().trimmed().isEmpty()) { return; }
+        if (active && !active->isInstrument() && !active->channel) { connectButton->click(); }
+    });
+    for (auto edit : {sshTarget->lineEdit(), sshUser, sshPort, sshIdentity})
+    {
+        connect(edit, &QLineEdit::returnPressed, sshSubmit, [sshSubmit] { sshSubmit->start(0); });
+    }
     auto quickStart = button("快速上手", "quickStartButton");
     quickStart->setProperty("variant", "outline");
     quickStart->setToolTip("查看入门教程（F1）");
@@ -2065,7 +2268,6 @@ Window::Window(Engine *owner, McpServer *service, const QString &path, Window *m
     connectionHint->setWordWrap(true);
     connectionHint->hide();
     side->addWidget(connectionHint);
-    auto sideScroll = new QScrollArea();
     sideScroll->setWidgetResizable(true);
     sideScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     sideScroll->setWidget(sidebar);
@@ -2074,9 +2276,9 @@ Window::Window(Engine *owner, McpServer *service, const QString &path, Window *m
     sideScroll->setFixedWidth(qMin(parameterWidth, qMax(220, width() - 54 - 10 - 320)));
     sideScroll->setMinimumHeight(0);
     sideScroll->setObjectName("parameterScroll");
-    layout->addWidget(sideScroll);
     parameterGrip = new ParameterGrip(this, root);
-    layout->addWidget(parameterGrip);
+    parameterGrip->hide();
+    sideScroll->hide();
     auto right = new QWidget();
     auto rightBody = new QVBoxLayout(right);
     rightBody->setContentsMargins(0, 0, 0, 0);
@@ -2118,6 +2320,10 @@ Window::Window(Engine *owner, McpServer *service, const QString &path, Window *m
     });
     header->addWidget(plus);
     header->addStretch();
+    auto navigation = new IconButton("sidebar", "展开或收起导航", root);
+    navigation->setObjectName("workspaceNavigation");
+    header->addWidget(parameterToggle);
+    connect(navigation, &QAbstractButton::clicked, this, &Window::toggleNavigation);
     if (primary)
     {
         auto dock = new IconButton("dock", "将本窗口的页面返回主工作台");
@@ -2129,7 +2335,9 @@ Window::Window(Engine *owner, McpServer *service, const QString &path, Window *m
     rightBody->addWidget(stack, 1);
     layout->addWidget(right, 1);
     workspace = right;
-    aiToast = new QFrame(right);
+    layout->addWidget(parameterGrip);
+    layout->addWidget(sideScroll);
+    aiToast = new QFrame(root);
     aiToast->setObjectName("aiToast");
     aiToast->setProperty("roundedPopup", true);
     aiToast->setAttribute(Qt::WA_StyledBackground, true);
@@ -2367,6 +2575,7 @@ Window::Window(Engine *owner, McpServer *service, const QString &path, Window *m
     portTimer.setInterval(500);
     connect(&portTimer, &QTimer::timeout, this, &Window::refreshPorts);
     portTimer.start();
+    resizeNavigation(this);
     port->setFocus();
     if (!primary)
     {
@@ -2382,6 +2591,7 @@ Window::Window(Engine *owner, McpServer *service, const QString &path, Window *m
                     pane->pageTitle = pane->instrument->flasherService->title;
                     host->tabs->setTabText(paneIndex(host->tabs, pane), pane->pageTitle);
                 }
+                host->syncNavigationSelection();
             }
             saveSettings();
         });
@@ -2530,7 +2740,8 @@ void Window::positionAiToast()
         return;
     }
     aiToast->adjustSize();
-    aiToast->move(qMax(8, workspace->width() - aiToast->width() - 14), tabHeader->height() + 52);
+    aiToast->move(qMax(8, centralWidget()->width() - aiToast->width() - 14),
+        tabHeader->height() + 52);
 }
 
 void Window::openAiAudit()
@@ -2735,7 +2946,7 @@ QMenu *Window::newPageMenu()
         const auto kind = kinds[i];
         auto action = widgets->addAction(icon(instrumentIconName(kind), theme.muted), titles[i], this, [this, kind]
         {
-            newInstrument(kind, active ? active->channel.data() : nullptr);
+            openTool(kind, active);
         });
         action->setObjectName("new_" + kind);
     }
@@ -2815,8 +3026,15 @@ void Window::attachPane(Pane *pane)
     panes.append(pane);
     stack->addWidget(pane);
     tabs->blockSignals(true);
-    const QString title = !pane->pageTitle.isEmpty() ? pane->pageTitle
+    QString title = !pane->pageTitle.isEmpty() ? pane->pageTitle
         : pane->channel ? pane->channel->name : "新收发页";
+    if (!pane->isInstrument() && !pane->channel && pane->pageTitle.isEmpty())
+    {
+        QSet<QString> used;
+        for (int i = 0; i < tabs->count(); ++i) { used.insert(tabs->tabText(i)); }
+        int number = 2;
+        while (used.contains(title)) { title = QString("新收发页 %1").arg(number++); }
+    }
     const int index = tabs->addTab(title);
     if (pane->instrument)
     {
@@ -2842,7 +3060,32 @@ void Window::attachPane(Pane *pane)
 
 void Window::adjustTabs()
 {
-    tabs->setFixedWidth(std::min(tabs->sizeHint().width(), std::max(64, tabHeader->width() - (primary ? 120 : 80))));
+    const bool available = active && !active->isInstrument();
+    parameterToggle->setVisible(available);
+    parameterToggle->setFixedWidth(tabHeader->width() > 580 ? 120 : 36);
+    const int reserved = (primary ? 156 : 116) + (available ? parameterToggle->width() : 0);
+    tabs->setFixedWidth(std::min(tabs->sizeHint().width(), std::max(64, tabHeader->width() - reserved)));
+}
+
+void Window::toggleNavigation()
+{
+    navigationCollapsed = !navigationCollapsed;
+    if (width() >= 960) { movePanel(navigationMotion, !navigationCollapsed); }
+    arrangeParameters();
+}
+
+Pane *Window::openTool(const QString &kind, Pane *source)
+{
+    auto draft = source && source->instrument ? source->pendingSource.data() : source;
+    auto page = newInstrument(kind, source ? source->channel.data() : nullptr, true,
+        source && source->isInstrument() ? source->sourceKey : QString());
+    if (page && draft && !draft->channel && !draft->instrument)
+    {
+        page->pendingSource = draft;
+        syncParameterPane(true);
+        syncNavigationSelection();
+    }
+    return page;
 }
 
 void Window::activate(int index)
@@ -2866,13 +3109,18 @@ void Window::activate(int index)
     {
         active->repeat->setChecked(false);
     }
+    if (active != pane)
+    {
+        const QSignalBlocker blocker(parameterToggle);
+        parameterMotion.stop();
+        parameterToggle->setChecked(false);
+    }
     active = pane;
     stack->setCurrentWidget(pane);
     syncParameterPane(true);
-    auto parameters = findChild<QScrollArea *>("parameterScroll");
-    parameters->setVisible(parameterToggle->isChecked());
-    parameterGrip->setVisible(parameterToggle->isChecked());
-    parameterToggle->setEnabled(true);
+    syncNavigationSelection();
+    parameterToggle->setEnabled(!active->isInstrument());
+    parameterToggle->setVisible(!active->isInstrument());
     arrangeParameters();
     updateStatus();
     if (primary)
@@ -2884,6 +3132,7 @@ void Window::activate(int index)
 void Window::syncParameterPane(bool force)
 {
     Pane *target = active && !active->isInstrument() ? active : nullptr;
+    if (active && active->pendingSource && active->sourceKey.isEmpty()) { target = active->pendingSource; }
     Pane *fallback = nullptr;
     for (auto hostWindow : rootWindow()->hosts)
     {
@@ -3005,7 +3254,7 @@ void Window::protocolChanged()
     }
     configStack->setCurrentIndex(index == 0 ? 0 : index == 4 ? 2 : 1);
     connectionHint->setText(index == 4
-        ? "读取 ~/.ssh/config 中的主机别名\n使用系统密钥或代理登录"
+        ? "支持 ~/.ssh/config 别名\n使用系统密钥或代理登录"
         : QString());
     connectionHint->setVisible(index == 4);
     for (auto widget : QList<QWidget *> {remoteLabel, host, remotePort})
@@ -3301,7 +3550,9 @@ void Window::syncConnections()
             pane->refreshSource();
             const int index = paneIndex(tabs, pane);
             tabs->setTabIcon(index, icon(instrumentIconName(pane->instrument->kind), theme.muted));
-            tabs->setTabToolTip(index, pane->sourceKey.isEmpty() ? "控件页面 · 请选择数据来源" : "数据来源：" + pane->sourceKey);
+            const auto details = pane->instrument->flasher ? QString("OpenOCD")
+                : pane->sourceKey.isEmpty() ? QString("控件页面 · 请选择数据来源") : "数据来源：" + pane->sourceKey;
+            tabs->setTabToolTip(index, tabs->tabText(index) + "\n" + details);
         }
     }
     if (panes.isEmpty())
@@ -3315,6 +3566,7 @@ void Window::syncConnections()
         activate(tabs->currentIndex());
     }
     syncParameterPane();
+    syncNavigationSelection();
     adjustTabs();
     updateStatus();
     if (primary && active)
@@ -3820,6 +4072,8 @@ void Window::saveSettings()
 void Window::resizeEvent(QResizeEvent *event)
 {
     QMainWindow::resizeEvent(event);
+    navigationMotion.stop();
+    parameterMotion.stop();
     QTimer::singleShot(0, this, &Window::adjustTabs);
     QTimer::singleShot(0, this, &Window::arrangeParameters);
     positionAiToast();
@@ -3832,6 +4086,7 @@ void Window::resizeParameters(int width)
     for (auto host : rootWindow()->hosts)
     {
         if (!host) { continue; }
+        host->parameterMotion.stop();
         host->parameterWidth = preferred;
         host->arrangeParameters();
     }
@@ -3839,55 +4094,75 @@ void Window::resizeParameters(int width)
 
 void Window::arrangeParameters()
 {
-    auto scroll = findChild<QScrollArea *>("parameterScroll");
+    auto scroll = static_cast<ParameterScroll *>(findChild<QScrollArea *>("parameterScroll"));
     if (!scroll || !centralWidget())
     {
         return;
     }
     auto body = qobject_cast<QHBoxLayout *>(centralWidget()->layout());
-    const bool narrow = width() < 900;
-    const bool floating = body->indexOf(scroll) < 0;
-    if (narrow && !floating)
+    resizeNavigation(this);
+    const int available = centralWidget()->width() - (rail->isHidden() ? 0 : rail->width());
+    const int reserve = qMax(420, workspace->minimumSizeHint().width());
+    const bool narrow = available < qMax(840, reserve + 230);
+    const bool moving = parameterMotion.state() == QAbstractAnimation::Running;
+    const bool show = active && !active->isInstrument()
+        && (parameterToggle->isChecked() || moving);
+    const int maximum = qMax(220, available - 10 - (narrow ? 54 : reserve));
+    const int visibleWidth = qBound(220, parameterWidth, maximum);
+    const int reveal = moving ? qRound((visibleWidth + 10) * parameterMotion.currentValue().toReal())
+                              : visibleWidth + 10;
+
+    // Slide the full-size form under the window edge. Only the workspace
+    // changes width, so labels and inputs never squeeze during the transition.
+    const bool floating = narrow || moving;
+    if (scroll->property("docked").toBool() != !floating)
+    {
+        scroll->setProperty("docked", !floating);
+        if (!windowBackgroundImage.isNull())
+        {
+            scroll->style()->unpolish(scroll);
+            scroll->style()->polish(scroll);
+            scroll->update();
+        }
+    }
+    if (floating && body->indexOf(scroll) >= 0)
     {
         body->removeWidget(scroll);
         body->removeWidget(parameterGrip);
-        scroll->hide();
-        parameterGrip->hide();
-        const QSignalBlocker blocker(parameterToggle);
-        parameterToggle->setChecked(false);
     }
-    else if (!narrow && floating)
+    else if (!floating && body->indexOf(scroll) < 0)
     {
-        body->insertWidget(1, scroll);
-        body->insertWidget(2, parameterGrip);
-        scroll->setVisible(parametersVisible && active);
-        const QSignalBlocker blocker(parameterToggle);
-        parameterToggle->setChecked(parametersVisible);
+        const int index = body->indexOf(workspace) + 1;
+        body->insertWidget(index, parameterGrip);
+        body->insertWidget(index + 1, scroll);
     }
-    // Reserve the workspace's real minimum width. A fixed 320 px was too small
-    // and let the scroll area overlap the grip; the pane minimum is the real
-    // boundary the layout enforces.
-    const int reserve = workspace ? qMax(320, workspace->minimumSizeHint().width()) : 320;
-    const int maximum = qMax(220, centralWidget()->width() - rail->width() - 10 - (narrow ? 0 : reserve));
-    const int visibleWidth = qBound(220, parameterWidth, maximum);
+    body->setContentsMargins(0, 0, show && moving && !narrow ? reveal : 0, 0);
     scroll->setFixedWidth(visibleWidth);
-    parameterGrip->setVisible(!scroll->isHidden());
-    if (narrow)
+    parameterGrip->setVisible(show);
+    scroll->setVisible(show);
+    body->activate();
+    if (narrow && show)
     {
-        scroll->setGeometry(rail->width(), 0, visibleWidth, centralWidget()->height());
-        parameterGrip->setGeometry(rail->width() + visibleWidth, 0, 10, centralWidget()->height());
-        scroll->raise();
-        parameterGrip->raise();
+        auto nav = centralWidget()->findChild<IconButton *>("workspaceNavigation");
+        const int start = centralWidget()->width() - available;
+        const QRect area(start, 0, available - reveal + 10, centralWidget()->height());
+        const QRect navigation(nav->mapTo(centralWidget(), QPoint()), nav->size());
+        scroll->shade->reveal(area, navigation, qreal(reveal) / (visibleWidth + 10));
     }
     else
     {
-        // Keep the grip aligned with the fixed-width scroll area even when the
-        // layout pass is deferred; otherwise it can sit over the form controls.
-        parameterGrip->setGeometry(rail->width() + visibleWidth, 0, 10, centralWidget()->height());
+        scroll->shade->hide();
+    }
+    if (floating && show)
+    {
+        const int left = centralWidget()->width() - reveal;
+        scroll->setGeometry(left + 10, 0, visibleWidth, centralWidget()->height());
+        parameterGrip->setGeometry(left, 0, 10, centralWidget()->height());
+        scroll->raise();
+        parameterGrip->raise();
     }
     status->setMaximumWidth(qMax(80, width() - (narrow ? 70 : 210)));
     mcpStatus->setVisible(!narrow);
-    body->activate();
     QTimer::singleShot(0, this, &Window::adjustTabs);
 }
 
@@ -3982,7 +4257,7 @@ QDialog *Window::openQuickStart()
         <h3>1. 手边没有设备？先试一下波形</h3>
         <p>点下方的「打开演示波形」。曲线由软件本地生成，可以试试滚轮缩放和双击恢复视图。</p>
         <h3>2. 连接你的第一个串口</h3>
-        <p>插入开发板或 USB 转串口。在左侧选「串口」和对应端口，按固件的设置填写波特率、数据位、校验和停止位。<b>115200、8 数据位、无校验、1 停止位</b>是常见示例。点击「建立连接」。</p>
+        <p>插入开发板或 USB 转串口。在收发页右上角打开「连接参数」，选择「串口」和对应端口，按固件的设置填写波特率、数据位、校验和停止位。<b>115200、8 数据位、无校验、1 停止位</b>是常见示例。点击「建立连接」。</p>
         <p>设备发来的内容会出现在收发页。用底部发送栏输入设备能识别的命令，并按设备协议选择换行方式。需要发送字节时勾选发送栏的 HEX 选项。</p>
         <p><b>找不到端口</b>时，先确认系统识别了设备。<b>收到乱码</b>时，核对波特率和串口格式。<b>端口被占用</b>时，关闭其他占用它的工具。</p>
         <h3>3. 连接成功后可以做什么</h3>

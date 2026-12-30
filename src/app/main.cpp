@@ -232,7 +232,18 @@ int main(int argc, char *argv[])
         }
     });
     if (parser.isSet("headless")) { app.setQuitOnLastWindowClosed(false); }
-    else { window.show(); }
+    else
+    {
+        const auto initialView = parser.value("view");
+        if (!parser.isSet("demo") && window.width() >= 1100 && (initialView.isEmpty() || initialView == "dark"))
+        {
+            if (window.active && !window.active->isInstrument() && !window.active->channel)
+            {
+                window.parameterToggle->setChecked(true);
+            }
+        }
+        window.show();
+    }
     startupLock.unlock();
     QTimer::singleShot(0, &window, &sw::Window::checkAgentEndpoints);
     if (parser.isSet("demo"))

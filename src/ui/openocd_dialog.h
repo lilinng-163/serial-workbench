@@ -11,12 +11,18 @@ class OpenOcdDialog : public QDialog
     Q_OBJECT
 public:
     explicit OpenOcdDialog(OpenOcdService *service, QWidget *parent = nullptr, bool embedded = false);
+    enum class Workspace { Flash, Rtt };
+    Workspace workspace() const;
+    void selectWorkspace(Workspace target);
     void setAppearance(const Theme &theme, const QFont &font);
     void accept() override;
     void reject() override;
     void saveConfiguration(const QString &path) const;
     void loadConfiguration(const QString &path, qint64 expectedRevision);
     QJsonObject exportScriptsToDirectory(const QString &directory) const;
+
+signals:
+    void workspaceChanged();
 
 protected:
     void resizeEvent(QResizeEvent *event) override;
