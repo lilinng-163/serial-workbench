@@ -704,6 +704,13 @@ Pane::Pane(Window *owner, const QString &instrumentKind, OpenOcdService *flasher
         instrument->helpWindow = window->rootWindow();
         if (instrument->flasher)
         {
+            connect(instrument->flasherService, &OpenOcdService::stateChanged, this, [this]
+            {
+                const bool busy = instrument->flasherService->busy();
+                if (property("navBusy").toBool() == busy) { return; }
+                setProperty("navBusy", busy);
+                window->syncNavigationSelection();
+            });
             connect(instrument->flasher, &OpenOcdDialog::workspaceChanged, this, [this]
             {
                 if (window->active == this) { window->syncNavigationSelection(); }
@@ -744,7 +751,9 @@ Pane::Pane(Window *owner, const QString &instrumentKind, OpenOcdService *flasher
                 window->error(QString::fromUtf8(failure.what()));
                 return;
             }
+            pendingSource.clear();
             refreshSource();
+            window->syncNavigationSelection();
             if (window->active == this) { window->syncParameterPane(true); }
             window->updateStatus();
         });
@@ -1078,6 +1087,23 @@ void Pane::setChannel(Channel *value)
     {
         draft = value->config;
         if (instrument) { sourceKey = value->config.key(); }
+        else
+        {
+            // Resolve tools created before the first connection by draft identity.
+            for (auto host : window->rootWindow()->hosts)
+            {
+                if (!host) { continue; }
+                for (auto tool : host->panes)
+                {
+                    if (tool->pendingSource != this) { continue; }
+                    tool->pendingSource.clear();
+                    if (!tool->instrument->controls || value->config.kind == "serial")
+                    {
+                        tool->sourceKey = value->config.key();
+                    }
+                }
+            }
+        }
         if (!instrument && value->config.kind == "ssh")
         {
             setTerminal(true);
@@ -1968,86 +1994,8 @@ Window::Window(Engine *owner, McpServer *service, const QString &path, Window *m
         protocol->setFocus();
     });
 
-    auto tools = new QScrollArea();
-    tools->setObjectName("navTools");
-    tools->setWidgetResizable(true);
-    tools->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    auto list = new QWidget();
-    list->setObjectName("navList");
-    auto groups = new QVBoxLayout(list);
-    groups->setContentsMargins(0, 0, 0, 0);
-    groups->setSpacing(2);
-    tools->setWidget(list);
-    railBody->addWidget(tools, 1);
-    auto addTool = [this](QVBoxLayout *group, const QString &kind, const QString &title)
-    {
-        auto shortcut = new IconButton(kind == "receive" ? kind : instrumentIconName(kind), title);
-        shortcut->setObjectName("rail_" + kind);
-        shortcut->setProperty("destination", kind);
-        shortcut->setCheckable(true);
-        group->addWidget(shortcut);
-        connect(shortcut, &QAbstractButton::clicked, this, [this, destination = kind, shortcut]
-        {
-            if (destination == "openocd" || destination == "rtt")
-            {
-                // Both shortcuts address the same board, including its running job.
-                Pane *board = lastOpenOcdPane.data();
-                if (!board || !panes.contains(board))
-                {
-                    board = nullptr;
-                    for (auto pane : panes)
-                    {
-                        if (pane->instrument && pane->instrument->flasher)
-                        {
-                            board = pane;
-                            break;
-                        }
-                    }
-                }
-                if (!board) { board = newInstrument("openocd"); }
-                else if (board != active) { showPane(board); }
-                if (board)
-                {
-                    board->instrument->flasher->selectWorkspace(destination == "rtt"
-                        ? OpenOcdDialog::Workspace::Rtt : OpenOcdDialog::Workspace::Flash);
-                }
-                syncNavigationSelection();
-                return;
-            }
-            const auto matches = [&](Pane *page)
-            {
-                return page && (page->instrument ? page->instrument->kind == destination : destination == "receive");
-            };
-            if (matches(active))
-            {
-                shortcut->setChecked(true);
-                return;
-            }
-            shortcut->setChecked(false);
-            for (int i = 0; i < tabs->count(); ++i)
-            {
-                auto page = tabPane(tabs, i);
-                if (matches(page))
-                {
-                    showPane(page);
-                    return;
-                }
-            }
-            if (destination == "receive") { newConnection(); }
-            else { newInstrument(destination, active ? active->channel.data() : nullptr); }
-        });
-    };
-    auto serial = addNavigationGroup(groups, "navSerial", "串口");
-    addTool(serial, "receive", "收发工作台");
-    addTool(serial, "control", "串口控制");
-    addTool(serial, "waveform", "数值波形");
-    addTool(serial, "json", "JSON");
-    addTool(serial, "xml", "XML");
-    addTool(serial, "model3d", "3D 模型");
-    auto debug = addNavigationGroup(groups, "navOpenOcd", "OpenOCD");
-    addTool(debug, "openocd", "烧录与调试");
-    addTool(debug, "rtt", "RTT 日志");
-    groups->addStretch();
+    deviceTree = createDeviceTree(this);
+    railBody->addWidget(deviceTree, 1);
     auto ai = new IconButton("spark", "AI 与 MCP");
     ai->setObjectName("navAI");
     railBody->addWidget(ai);
@@ -2643,6 +2591,7 @@ Window::Window(Engine *owner, McpServer *service, const QString &path, Window *m
                     pane->pageTitle = pane->instrument->flasherService->title;
                     host->tabs->setTabText(paneIndex(host->tabs, pane), pane->pageTitle);
                 }
+                host->syncNavigationSelection();
             }
             saveSettings();
         });
@@ -2997,7 +2946,7 @@ QMenu *Window::newPageMenu()
         const auto kind = kinds[i];
         auto action = widgets->addAction(icon(instrumentIconName(kind), theme.muted), titles[i], this, [this, kind]
         {
-            newInstrument(kind, active ? active->channel.data() : nullptr);
+            openTool(kind, active);
         });
         action->setObjectName("new_" + kind);
     }
@@ -3077,8 +3026,15 @@ void Window::attachPane(Pane *pane)
     panes.append(pane);
     stack->addWidget(pane);
     tabs->blockSignals(true);
-    const QString title = !pane->pageTitle.isEmpty() ? pane->pageTitle
+    QString title = !pane->pageTitle.isEmpty() ? pane->pageTitle
         : pane->channel ? pane->channel->name : "新收发页";
+    if (!pane->isInstrument() && !pane->channel && pane->pageTitle.isEmpty())
+    {
+        QSet<QString> used;
+        for (int i = 0; i < tabs->count(); ++i) { used.insert(tabs->tabText(i)); }
+        int number = 2;
+        while (used.contains(title)) { title = QString("新收发页 %1").arg(number++); }
+    }
     const int index = tabs->addTab(title);
     if (pane->instrument)
     {
@@ -3118,22 +3074,18 @@ void Window::toggleNavigation()
     arrangeParameters();
 }
 
-void Window::syncNavigationSelection()
+Pane *Window::openTool(const QString &kind, Pane *source)
 {
-    if (!active) { return; }
-    auto instrument = active->instrument;
-    QString destination = instrument ? instrument->kind : QString("receive");
-    if (instrument && instrument->flasher && instrument->flasher->workspace() == OpenOcdDialog::Workspace::Rtt)
+    auto draft = source && source->instrument ? source->pendingSource.data() : source;
+    auto page = newInstrument(kind, source ? source->channel.data() : nullptr, true,
+        source && source->isInstrument() ? source->sourceKey : QString());
+    if (page && draft && !draft->channel && !draft->instrument)
     {
-        destination = "rtt";
+        page->pendingSource = draft;
+        syncParameterPane(true);
+        syncNavigationSelection();
     }
-    for (auto item : rail->findChildren<IconButton *>())
-    {
-        if (item->property("destination").isValid())
-        {
-            item->setChecked(item->property("destination").toString() == destination);
-        }
-    }
+    return page;
 }
 
 void Window::activate(int index)
@@ -3166,7 +3118,6 @@ void Window::activate(int index)
     active = pane;
     stack->setCurrentWidget(pane);
     syncParameterPane(true);
-    if (active->instrument && active->instrument->flasher) { lastOpenOcdPane = active; }
     syncNavigationSelection();
     parameterToggle->setEnabled(!active->isInstrument());
     parameterToggle->setVisible(!active->isInstrument());
@@ -3181,6 +3132,7 @@ void Window::activate(int index)
 void Window::syncParameterPane(bool force)
 {
     Pane *target = active && !active->isInstrument() ? active : nullptr;
+    if (active && active->pendingSource && active->sourceKey.isEmpty()) { target = active->pendingSource; }
     Pane *fallback = nullptr;
     for (auto hostWindow : rootWindow()->hosts)
     {
@@ -3598,7 +3550,9 @@ void Window::syncConnections()
             pane->refreshSource();
             const int index = paneIndex(tabs, pane);
             tabs->setTabIcon(index, icon(instrumentIconName(pane->instrument->kind), theme.muted));
-            tabs->setTabToolTip(index, pane->sourceKey.isEmpty() ? "控件页面 · 请选择数据来源" : "数据来源：" + pane->sourceKey);
+            const auto details = pane->instrument->flasher ? QString("OpenOCD")
+                : pane->sourceKey.isEmpty() ? QString("控件页面 · 请选择数据来源") : "数据来源：" + pane->sourceKey;
+            tabs->setTabToolTip(index, tabs->tabText(index) + "\n" + details);
         }
     }
     if (panes.isEmpty())
@@ -3612,6 +3566,7 @@ void Window::syncConnections()
         activate(tabs->currentIndex());
     }
     syncParameterPane();
+    syncNavigationSelection();
     adjustTabs();
     updateStatus();
     if (primary && active)

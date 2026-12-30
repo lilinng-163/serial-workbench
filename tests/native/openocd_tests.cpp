@@ -603,36 +603,45 @@ private slots:
         auto parameters = window.findChild<QScrollArea *>("parameterScroll");
         QVERIFY(!parameters->isVisible());
         const auto tabPosition = window.tabs->mapToGlobal(QPoint());
-        auto receiveNav = window.findChild<sw::IconButton *>("rail_receive");
-        auto flashNav = window.findChild<sw::IconButton *>("rail_openocd");
-        QVERIFY(receiveNav && flashNav && flashNav->isChecked());
+        auto tree = window.deviceTree;
+        auto select = [tree](sw::Pane *page, const QString &kind)
+        {
+            for (QTreeWidgetItemIterator it(tree); *it; ++it)
+            {
+                if ((*it)->data(0, Qt::UserRole).toString() == page->searchViewId
+                    && (*it)->data(0, Qt::UserRole + 1).toString() == kind)
+                {
+                    tree->itemClicked(*it, 0);
+                    return;
+                }
+            }
+            QFAIL("Missing instance tool");
+        };
         const int pageCount = window.tabs->count();
-        auto rttNav = window.findChild<sw::IconButton *>("rail_rtt");
-        QVERIFY(rttNav);
-        receiveNav->click();
-        rttNav->click();
+        select(receivePage, "receive");
+        select(firstPage, "rtt");
+        QCOMPARE(window.active, firstPage);
+        QCOMPARE(tree->currentItem()->parent()->text(0), QString("Board A"));
+        QCOMPARE(tree->currentItem()->text(0), QString("RTT 日志"));
+        select(secondPage, "openocd");
         QCOMPARE(window.active, secondPage);
-        QVERIFY(rttNav->isChecked() && !flashNav->isChecked());
-        QCOMPARE(window.tabs->count(), pageCount);
+        QCOMPARE(tree->currentItem()->parent()->text(0), QString("Board B"));
+        QCOMPARE(tree->currentItem()->text(0), QString("烧录与调试"));
         QVERIFY(!first->busy() && !second->busy());
         window.showPane(firstPage);
-        QVERIFY(flashNav->isChecked() && !rttNav->isChecked());
+        QCOMPARE(tree->currentItem()->text(0), QString("RTT 日志"));
         QVERIFY(!parameters->isVisible());
         QVERIFY(!window.parameterToggle->isVisible());
         QCOMPARE(window.tabs->mapToGlobal(QPoint()), tabPosition);
-        receiveNav->click();
+        select(receivePage, "receive");
         QCOMPARE(window.active, receivePage);
         QVERIFY(!parameters->isVisible());
         window.parameterToggle->click();
         QVERIFY(parameters->isVisible());
-        flashNav->click();
+        select(firstPage, "openocd");
         QCOMPARE(window.active, firstPage);
         QVERIFY(!parameters->isVisible());
         window.parameterToggle->click();
-        QVERIFY(!parameters->isVisible());
-        receiveNav->click();
-        QVERIFY(!parameters->isVisible());
-        flashNav->click();
         QVERIFY(!parameters->isVisible());
         QCOMPARE(window.tabs->count(), pageCount);
         auto serial = firstPage->findChild<QLineEdit *>("openocdAdapterSerial");

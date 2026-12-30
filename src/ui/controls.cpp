@@ -455,10 +455,11 @@ QString Theme::stylesheet() const
         QFrame#sidebar, QScrollArea#parameterScroll { background: $side; }
         QFrame#rail { background: $side; border: none; border-right: 1px solid $line; }
         QLabel#navTitle { font-family: "Segoe UI"; font-size: 16px; font-weight: 600; }
-        QScrollArea#navTools, QWidget#navList, QWidget#navChildren { background: $side; border: none; }
-        QToolButton[navGroup="true"] { background: transparent; border: none; color: $muted;
-            font-size: 13px; padding: 2px 6px; border-radius: 8px; text-align: left; }
-        QToolButton[navGroup="true"]:hover { background: $hover; color: $text; }
+        QTreeWidget#deviceTree { background: $side; border: none; padding: 0; outline: none; show-decoration-selected: 0; }
+        QTreeWidget#deviceTree::item { padding: 4px 3px; min-height: 24px; border-radius: 8px; }
+        QTreeWidget#deviceTree::item:hover { background: transparent; }
+        QTreeWidget#deviceTree::branch:selected { background: transparent; }
+        QTreeWidget#deviceTree::item:selected { background: transparent; color: $ink; font-weight: 600; }
         QFrame#sidebar QComboBox, QFrame#sidebar QLineEdit, QFrame#sidebar QSpinBox {
             border: 1px solid transparent; min-height: 24px; padding: 5px 9px; }
         QFrame#sidebar QComboBox { padding-right: 26px; }
@@ -1238,7 +1239,7 @@ ConnectionBar::ConnectionBar(QWidget *parent) : TearTabBar(parent)
 QSize ConnectionBar::tabSizeHint(int index) const
 {
     return QSize(
-        qBound(128, fontMetrics().horizontalAdvance(tabText(index)) + (tabIcon(index).isNull() ? 80 : 100), 230), 45);
+        qBound(128, fontMetrics().horizontalAdvance(tabText(index)) + (tabIcon(index).isNull() ? 80 : 100), 270), 45);
 }
 
 QSize ConnectionBar::sizeHint() const

@@ -10,6 +10,15 @@ class DialogResizeTests : public QObject
 {
     Q_OBJECT
 private:
+    void clickTree(QTreeWidget *tree, QTreeWidgetItem *item)
+    {
+        QVERIFY(item);
+        tree->scrollToItem(item);
+        const auto pos = tree->visualItemRect(item).center();
+        QVERIFY(tree->viewport()->rect().contains(pos));
+        QTest::mouseClick(tree->viewport(), Qt::LeftButton, {}, pos);
+    }
+
     void capture(QWidget *widget, const QString &name)
     {
         const auto directory = qEnvironmentVariable("SW_DIALOG_CAPTURE_DIR");
@@ -76,36 +85,26 @@ private slots:
         window.show();
         QVERIFY(!window.findChild<QWidget *>("startPage"));
         auto create = window.findChild<sw::IconButton *>("navCreate");
-        auto serial = window.findChild<QToolButton *>("navSerial");
-        auto debug = window.findChild<QToolButton *>("navOpenOcd");
-        auto rtt = window.findChild<sw::IconButton *>("rail_rtt");
-        auto flash = window.findChild<sw::IconButton *>("rail_openocd");
-        auto wave = window.findChild<sw::IconButton *>("rail_waveform");
-        auto json = window.findChild<sw::IconButton *>("rail_json");
+        auto tree = window.deviceTree;
         auto nav = window.findChild<sw::IconButton *>("workspaceNavigation");
-        QVERIFY(create && serial && debug && flash && rtt && wave && json && nav);
-        QCOMPARE(serial->text(), QString("串口"));
-        QCOMPARE(debug->text(), QString("OpenOCD"));
-        QTRY_VERIFY(debug->isVisible() && flash->isVisible());
+        QVERIFY(create && nav && tree);
+        QTRY_COMPARE(tree->topLevelItemCount(), 2);
+        auto serial = tree->topLevelItem(0);
+        auto debug = tree->topLevelItem(1);
+        QCOMPARE(serial->text(0), QString("串口"));
+        QCOMPARE(debug->text(0), QString("OpenOCD"));
+        QCOMPARE(serial->child(0)->childCount(), 6);
+        QTRY_COMPARE(window.rail->width(), 264);
+        const int expandedWidth = window.rail->width();
         const auto origin = nav->mapTo(&window, QPoint());
-        debug->click();
-        QVERIFY(!flash->isVisible() && !rtt->isVisible() && wave->isVisible() && json->isVisible());
+        debug->setExpanded(false);
         nav->click();
         QTRY_VERIFY(window.rail->isHidden());
         QCOMPARE(nav->mapTo(&window, QPoint()), origin);
         nav->click();
-        QTRY_COMPARE(window.rail->width(), 232);
-        QVERIFY(!flash->isVisible());
-        debug->click();
-        serial->click();
-        QVERIFY(flash->isVisible() && rtt->isVisible());
-        for (const auto name : {"receive", "control", "waveform", "json", "xml", "model3d"})
-        {
-            auto item = window.findChild<sw::IconButton *>("rail_" + QString(name));
-            QVERIFY(item && !item->isVisible());
-        }
-        serial->click();
-        QVERIFY(wave->isVisible() && json->isVisible());
+        QTRY_COMPARE(window.rail->width(), expandedWidth);
+        QVERIFY(!debug->isExpanded());
+        debug->setExpanded(true);
         create->click();
         QCOMPARE(window.tabs->count(), 1);
         QTRY_VERIFY(window.sidebar->isVisible());
@@ -120,27 +119,108 @@ private slots:
         QTest::qWait(80);
         QCOMPARE(submit.count(), 1);
         QVERIFY(engine.channels.isEmpty());
-        rtt->click();
+        clickTree(tree, tree->topLevelItem(1)->child(0));
         QVERIFY(window.active->isInstrument());
         auto board = window.active;
         auto pages = board->findChild<QTabWidget *>("openocdWorkspaceTabs");
-        QVERIFY(pages && rtt->isChecked() && !flash->isChecked());
+        auto branch = tree->topLevelItem(1)->child(0);
+        QVERIFY(pages && branch->childCount() == 2);
+        clickTree(tree, branch->child(1));
+        QCOMPARE(tree->currentItem(), branch->child(1));
         QCOMPARE(pages->tabText(pages->currentIndex()), QString("RTT 日志"));
         QTest::qWait(250);
         capture(&window, "board-rtt");
-        flash->click();
+        clickTree(tree, branch->child(0));
         QCOMPARE(window.active, board);
         QCOMPARE(pages->tabText(pages->currentIndex()), QString("烧录与调试"));
-        QVERIFY(flash->isChecked() && !rtt->isChecked());
+        QCOMPARE(tree->currentItem(), branch->child(0));
         pages->setCurrentIndex(1);
-        QVERIFY(rtt->isChecked() && !flash->isChecked());
-        rtt->click();
-        QVERIFY(rtt->isChecked());
+        QCOMPARE(tree->currentItem(), branch->child(1));
         QCOMPARE(window.tabs->count(), 2);
         QVERIFY(!window.sidebar->isVisible());
+        auto second = window.newInstrument("openocd");
+        QVERIFY(second && second != board);
+        QCOMPARE(tree->currentItem()->parent()->data(0, Qt::UserRole).toString(), second->searchViewId);
+        window.beginTabRename(window.tabs->currentIndex());
+        auto editor = window.tabs->findChild<QLineEdit *>("tabTitleEditor");
+        QVERIFY(editor);
+        editor->setText("OpenOCD 2 · STM32H7");
+        QTest::keyClick(editor, Qt::Key_Return);
+        QTRY_COMPARE(tree->currentItem()->parent()->text(0), QString("OpenOCD 2 · STM32H7"));
+        auto boards = tree->topLevelItem(1);
+        clickTree(tree, boards->child(0)->child(1));
+        QCOMPARE(window.active, board);
+        clickTree(tree, boards->child(1)->child(1));
+        QCOMPARE(window.active, second);
+        QTest::qWait(180);
+        capture(&window, "device-instances");
         create->click();
-        QCOMPARE(window.tabs->count(), 3);
+        QCOMPARE(window.tabs->count(), 4);
         QVERIFY(!window.active->isInstrument() && window.sidebar->isVisible());
+    }
+
+    void instanceTreeTracksTabsAndSources()
+    {
+        QTemporaryDir directory;
+        sw::Engine engine;
+        sw::McpServer mcp(&engine);
+        sw::Window window(&engine, &mcp, directory.filePath("devices.json"));
+        window.resize(1340, 940);
+        window.show();
+        auto tree = window.deviceTree;
+        auto first = window.active;
+        auto second = window.newConnection();
+        auto serial = [tree] { return tree->topLevelItem(0); };
+        auto selected = [tree] { return tree->currentItem()->data(0, Qt::UserRole).toString(); };
+        QTest::qWait(100);
+        QCOMPARE(serial()->childCount(), 2);
+        QVERIFY(window.tabs->tabText(0) != window.tabs->tabText(1));
+        QCOMPARE(serial()->child(1)->text(0), window.tabs->tabText(1));
+        clickTree(tree, serial()->child(0)->child(2));
+        auto firstWave = window.active;
+        QCOMPARE(firstWave->pendingSource.data(), first);
+        QCOMPARE(selected(), firstWave->searchViewId);
+        clickTree(tree, serial()->child(1)->child(2));
+        auto secondWave = window.active;
+        QVERIFY(firstWave != secondWave);
+        QCOMPARE(secondWave->pendingSource.data(), second);
+        QCOMPARE(tree->currentItem()->parent(), serial()->child(1));
+        window.tabs->setCurrentIndex(2);
+        QCOMPARE(selected(), firstWave->searchViewId);
+        clickTree(tree, serial()->child(0)->child(0));
+        QCOMPARE(window.active, first);
+        window.port->setCurrentText("loop://");
+        window.connectionAction();
+        QVERIFY(first->channel);
+        QCOMPARE(firstWave->channel, first->channel);
+        QVERIFY(!secondWave->channel);
+        window.showPane(second);
+        window.protocol->setCurrentIndex(3);
+        window.bindPort->setValue(0);
+        window.connectionAction();
+        QVERIFY(second->channel);
+        QCOMPARE(secondWave->channel, second->channel);
+        auto duplicate = window.openTool("waveform", first);
+        QCOMPARE(selected(), duplicate->searchViewId);
+        QCOMPARE(tree->currentItem()->parent(), serial()->child(0));
+        window.tabs->moveTab(window.tabs->currentIndex(), 2);
+        QCOMPARE(selected(), duplicate->searchViewId);
+        window.showPane(secondWave);
+        auto source = secondWave->instrument->source;
+        int index = source->findData(first->channel->config.key());
+        QVERIFY(index > 0);
+        source->setCurrentIndex(index);
+        QMetaObject::invokeMethod(source, "activated", Q_ARG(int, index));
+        QCOMPARE(tree->currentItem()->parent(), serial()->child(0));
+        QCOMPARE(selected(), secondWave->searchViewId);
+        window.closeTab(window.tabs->currentIndex());
+        QCOMPARE(selected(), window.active->searchViewId);
+        window.showPane(duplicate);
+        auto detached = window.detachConnection(window.tabs->currentIndex(), QPoint(100, 100));
+        QVERIFY(detached);
+        QCOMPARE(detached->deviceTree->currentItem()->data(0, Qt::UserRole).toString(), duplicate->searchViewId);
+        QCOMPARE(selected(), window.active->searchViewId);
+        detached->close();
     }
 
     void independentNavigationAndParameters()
@@ -154,9 +234,11 @@ private slots:
         auto nav = window.findChild<sw::IconButton *>("workspaceNavigation");
         auto close = window.findChild<sw::IconButton *>("closeParameters");
         auto panel = window.findChild<QScrollArea *>("parameterScroll");
-        auto receive = window.findChild<sw::IconButton *>("rail_receive");
+        auto receive = window.active;
         QVERIFY(nav && close && panel && receive);
         QTRY_VERIFY(window.rail->width() > 200 && panel->isHidden());
+        QTRY_COMPARE(window.rail->width(), 264);
+        const int expandedWidth = window.rail->width();
         window.parameterToggle->click();
         QTRY_VERIFY(panel->isVisible() && window.rail->width() > 200);
         QTRY_COMPARE(panel->geometry().right(), window.centralWidget()->width() - 1);
@@ -197,11 +279,11 @@ private slots:
         QVERIFY(window.rail->isHidden() && panel->isHidden());
         window.resize(1320, 840);
         QTRY_VERIFY(window.rail->isHidden());
-        receive->click();
+        window.showPane(receive);
         QVERIFY(window.workspace->isVisible() && panel->isHidden());
         QVERIFY(window.rail->isHidden());
         nav->click();
-        QTRY_VERIFY(window.rail->width() == 232 && panel->isHidden());
+        QTRY_VERIFY(window.rail->width() == expandedWidth && panel->isHidden());
     }
 
     void panelMotionReversesAndSettles()
@@ -218,13 +300,15 @@ private slots:
         QApplication::setEffectEnabled(Qt::UI_General, true);
         auto panel = window.findChild<QScrollArea *>("parameterScroll");
         QVERIFY(panel);
+        QTRY_COMPARE(window.rail->width(), 264);
+        const int expandedWidth = window.rail->width();
         window.toggleNavigation();
         window.navigationMotion.setCurrentTime(95);
         const int halfway = window.rail->width();
-        QVERIFY(halfway > 54 && halfway < 232);
+        QVERIFY(halfway > 54 && halfway < expandedWidth);
         window.toggleNavigation();
         QCOMPARE(window.rail->width(), halfway);
-        QTRY_COMPARE(window.rail->width(), 232);
+        QTRY_COMPARE(window.rail->width(), expandedWidth);
 
         window.parameterToggle->click();
         window.parameterMotion.setCurrentTime(95);
@@ -498,7 +582,7 @@ private slots:
         QTRY_VERIFY(sidebar->isHidden());
         QVERIFY(combo->isVisible());
         auto monitor = window.active->monitorPage;
-        QVERIFY(monitor->rect().contains(QRect(combo->mapTo(monitor, QPoint()), combo->size())));
+        QTRY_VERIFY(monitor->rect().contains(QRect(combo->mapTo(monitor, QPoint()), combo->size())));
         for (int index = 0; index < combo->count(); ++index)
         {
             combo->setCurrentIndex(index);

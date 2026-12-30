@@ -67,6 +67,7 @@ public:
     qint64 viewStart = 0;
     Instrument *instrument = nullptr;
     QString sourceKey;
+    QPointer<Pane> pendingSource;
     QString pageTitle;
     QWidget *monitorPage = nullptr;
     IconButton *modeButton = nullptr;
@@ -252,7 +253,8 @@ public:
     QLabel *mcpSummary = nullptr;
     QList<Pane *> panes;
     Pane *active = nullptr;
-    QPointer<Pane> lastOpenOcdPane;
+    QTreeWidget *deviceTree = nullptr;
+    Pane *openTool(const QString &kind, Pane *source);
     void syncNavigationSelection();
     QPointer<Pane> parameterPane;
     QJsonObject parameterConfig;

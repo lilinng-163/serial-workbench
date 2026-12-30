@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 #pragma once
 
-class QVBoxLayout;
-class QString;
+class QTreeWidget;
 
 namespace sw
 {
 class Window;
-QVBoxLayout *addNavigationGroup(QVBoxLayout *layout, const QString &name, const QString &title);
+QTreeWidget *createDeviceTree(Window *window);
 void resizeNavigation(Window *window);
 }
