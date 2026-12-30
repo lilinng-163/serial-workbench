@@ -62,7 +62,7 @@
 
 **[下载最新版本 →](https://github.com/lilinng-163/serial-workbench/releases/latest)**
 
-v0.15.50 精简 MCP 为 11 个工具（完整兼容旧工具名），新增 OpenOCD 全 13 种操作的 AI 接管与 7 文件跨平台脚本导出、下拉框未展开直搜，并修复首次打开不弹更新提示的问题。[查看更新说明](docs/releases/0.15.50.md)。
+v0.15.51 按设备组织串口工具和 OpenOCD 板卡，侧栏与标签双向联动，新增 OpenOCD 只读预检和任务诊断。[查看更新说明](docs/releases/0.15.51.md)。
 
 | 文件 | 适合的使用方式 |
 | --- | --- |

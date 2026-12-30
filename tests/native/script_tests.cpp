@@ -321,7 +321,8 @@ private slots:
         auto pane = window.active;
         pane->applyScript(sw::FrameScriptProgram::example(), true);
         const auto serialSettings = pane->settings();
-        QVERIFY(window.scriptControls->isVisible());
+        window.parameterToggle->click();
+        QTRY_VERIFY(window.scriptControls->isVisible());
 
         for (int index = 1; index <= 4; ++index)
         {
@@ -388,14 +389,21 @@ private slots:
         session = initialized->rawHeader("Mcp-Session-Id");
         QVERIFY(!session.isEmpty());
         const auto info = QJsonDocument::fromJson(initialized->readAll()).object()["result"].toObject();
-        QVERIFY(info["instructions"].toString().contains("read_script_results"));
+        const auto instructions = info["instructions"].toString();
+        QVERIFY(instructions.contains("read_channel"));
+        QVERIFY(instructions.contains("script_results"));
         initialized->deleteLater();
 
         QJsonObject first;
         for (int reader = 0; reader < 2; ++reader)
         {
-            auto reply = post("tools/call", {{"name", "read_script_results"},
-                {"arguments", QJsonObject {{"channel_id", channel->id}, {"cursors", QJsonObject {{"default", 0}}}}}});
+            QJsonObject arguments {{"channel_id", channel->id}, {"cursors", QJsonObject {{"default", 0}}}};
+            if (reader == 0)
+            {
+                arguments.insert("kind", "script_results");
+            }
+            const auto tool = reader == 0 ? "read_channel" : "read_script_results";
+            auto reply = post("tools/call", {{"name", tool}, {"arguments", arguments}});
             QTRY_VERIFY(reply->isFinished());
             QCOMPARE(reply->error(), QNetworkReply::NoError);
             const auto result = QJsonDocument::fromJson(reply->readAll()).object()["result"].toObject();

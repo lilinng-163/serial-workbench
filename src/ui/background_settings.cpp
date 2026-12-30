@@ -53,6 +53,7 @@ QString Window::workspaceStyle() const
     QString style = theme.stylesheet();
     if (windowBackgroundImage.isNull()) { return style; }
     style += R"(
+        QWidget#root QScrollArea#parameterScroll[docked="true"],
         QWidget#root QFrame#sidebar, QWidget#root QWidget#workspace,
         QWidget#root QWidget#page, QWidget#root QWidget#tabHeader,
         QWidget#root QWidget#monitorToolbar, QWidget#root QWidget#sender,

@@ -4115,6 +4115,16 @@ void Window::arrangeParameters()
     // Slide the full-size form under the window edge. Only the workspace
     // changes width, so labels and inputs never squeeze during the transition.
     const bool floating = narrow || moving;
+    if (scroll->property("docked").toBool() != !floating)
+    {
+        scroll->setProperty("docked", !floating);
+        if (!windowBackgroundImage.isNull())
+        {
+            scroll->style()->unpolish(scroll);
+            scroll->style()->polish(scroll);
+            scroll->update();
+        }
+    }
     if (floating && body->indexOf(scroll) >= 0)
     {
         body->removeWidget(scroll);

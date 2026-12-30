@@ -62,7 +62,7 @@ Screenshots are captured from the application using generated example data and l
 
 **[Download the latest release →](https://github.com/lilinng-163/serial-workbench/releases/latest)**
 
-v0.15.50 streamlines MCP to 11 tools with full legacy compatibility, adds full AI control over all 13 OpenOCD operations plus 7-file cross-platform script export, enables direct inline search in OpenOCD dropdowns, and fixes first-launch update checks. [Release notes](docs/releases/0.15.50.md).
+v0.15.51 groups serial tools and OpenOCD boards by device, synchronizes sidebar and tab selection, and adds read-only OpenOCD preflight checks and job diagnostics. [Release notes](docs/releases/0.15.51.md).
 
 | Package | Use it when… |
 | --- | --- |
